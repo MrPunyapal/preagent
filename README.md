@@ -89,6 +89,11 @@ Use an already installed local Ollama model to analyze uncertain prompts:
 
     cargo run -- route --slm qwen3.5:2b "Help with this problem"
 
+Inference uses one total 60-second deadline by default. For a slow local
+runtime, set a bounded timeout explicitly (1–300 seconds):
+
+    cargo run -- route --slm qwen3.5:2b --slm-timeout 120 "Help with this problem"
+
 Force local SLM comparison even when rules are certain:
 
     cargo run -- route --slm qwen3.5:2b --slm-always "Fix README typo"

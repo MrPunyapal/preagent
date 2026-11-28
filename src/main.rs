@@ -49,7 +49,12 @@ fn main() -> ExitCode {
             let mut fallback = None;
             if let Some(model) = options.slm.as_deref() {
                 if options.slm_always || decision.uncertain {
-                    match slm::classify(&options.prompt, model) {
+                    let timeout = std::time::Duration::from_secs(
+                        options
+                            .slm_timeout_secs
+                            .unwrap_or(slm::DEFAULT_INFERENCE_TIMEOUT_SECS),
+                    );
+                    match slm::classify_with_timeout(&options.prompt, model, timeout) {
                         Ok(tier) => {
                             suggested = Some(tier);
                             status = "evaluated";
@@ -83,6 +88,11 @@ fn main() -> ExitCode {
             } else {
                 println!("{}", decision.to_text());
                 println!("SLM status: {status}");
+                if status == "skipped_confident_rules" {
+                    println!(
+                        "SLM skipped because the rules did not flag uncertainty; use --slm-always to compare."
+                    );
+                }
                 if let Some(tier) = suggested {
                     println!("SLM suggested: {} (advisory)", tier.as_str());
                 }
@@ -143,9 +153,9 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(message) => {
-                eprintln!("preagent: cannot list local Ollama models: {message}");
+                eprintln!("preagent: {message}");
                 eprintln!(
-                    "preagent: hint: start your existing Ollama server, then run 'preagent doctor'; no model is downloaded"
+                    "preagent: hint: run 'preagent doctor --verbose'; rules-only routing works without Ollama"
                 );
                 ExitCode::FAILURE
             }

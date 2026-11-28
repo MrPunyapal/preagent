@@ -4,6 +4,70 @@ This report includes a 2026-11-16 release-candidate revalidation and the
 historical 2026-11-11/12 measurements below. No release tag or GitHub Release
 was created.
 
+## Local inference reliability follow-up (2026-11-29)
+
+The checkout started clean at `54eafdd` with `main` equal to `origin/main`.
+No user changes were present. This section records local validation.
+The follow-up used existing models, credentials, permissions, trust
+settings, and Ollama processes.
+
+The installed toolchain is Rust/Cargo 1.96.1 with the stable
+`x86_64-pc-windows-msvc` toolchain. Codex CLI is 0.154.0 and Ollama is
+0.40.16. Locally listed models are `qwen2.5-coder:0.5b`, `:1.5b`, and `:3b`.
+Claude Code is absent; OpenCode v2.4.1 is present only as a PowerShell
+launcher, so neither alternate agent was launched. At sampling time the
+machine had an Intel Core i7-12700H, 15.63 GiB RAM with about 2.35 GiB
+available, and an RTX 3050 Laptop GPU with 4 GiB VRAM (about 3.9 GiB free).
+
+The tags endpoint responded and `/api/ps` showed no active model runner.
+Direct generation timed out after 15 seconds for the installed 0.5B model;
+the previous direct 1.5B request timed out after 35 seconds, and Preagent's
+prior default request reached its 60-second deadline while preserving the
+rules decision. Ollama's local `server.log` records the GPU-discovery watchdog
+timing out, failure during `llama-server` GPU discovery, and the runner failing
+to start before its context deadline. This identifies the observed failure
+inside the Ollama runner startup path; the deeper driver/backend cause is not
+established. It is not evidence of a Preagent classifier defect. The models
+were not benchmarked for quality or latency because generation did not
+complete. The successful Codex interactive test documented on 2026-11-16 is
+historical and used Ollama 0.32.5; current interactive local-provider behavior
+remains unverified.
+
+The source changes make the existing total inference deadline configurable with
+`--slm-timeout` (1–300 seconds, default 60), share strict port parsing across
+`doctor`, model discovery and classification, and report invalid configuration
+separately from an unreachable service. Doctor's loopback status remains a TCP
+probe only; it does not claim inference works. Failure messages now separate
+timeout, connection, HTTP status, and malformed-response cases. Tests also
+cover invalid-port consistency and ensure a valid low-risk SLM suggestion does
+not downgrade a high-risk rules decision.
+
+Validation on these local changes: `cargo fmt --all --check`,
+`cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets --locked`
+(62 unit and 19 integration tests), `cargo build --release --locked`, all four
+release-script tests, and `node scripts/release-check.cjs tag v0.1.0` passed.
+In the focused review pass, the explicit one-second CLI timeout test and
+the rules-only isolation test with a valid loopback listener each passed
+10 consecutive runs. The timeout test verified that a stalled response
+preserves the rules recommendation. The mock discovery and inference servers
+now use bounded connection acceptance and read complete HTTP requests. The
+HTTP diagnostics tests verify operation-specific messages, including an
+inference 404 that may indicate either a missing model or endpoint.
+
+The final Windows release binary passed version, global and scoped help,
+quickstart, and all doctor modes from outside the checkout. The smoke checks
+also verified invalid-port diagnostics, repeatable rules-only routing, invalid
+timeout arguments, and the same rules recommendation after inference
+configuration failed. The Codex dry-run preview preserved the exact UTF-8
+prompt file, including Unicode, quotes, CRLF/LF, and shell metacharacters.
+Earlier local checks also verified model discovery and explicit local-provider,
+model, and effort flags in the preview.
+The earlier standalone binary and CI artifact checksum checks are documented
+below and apply to their stated commits.
+Rust 1.74 is not installed locally. See the
+[CI workflow runs](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml)
+for cross-platform and minimum Rust results for the corresponding commit.
+
 ## UX/DX and current-runtime revalidation (2026-11-28)
 
 The local checkout was clean at `3f7f377` before this follow-up. After the

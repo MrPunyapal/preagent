@@ -10,9 +10,44 @@ pub struct Diagnostics {
     codex: bool,
     claude: bool,
     opencode: bool,
-    ollama: bool,
+    ollama: OllamaStatus,
     #[cfg(windows)]
     shim_only_agents: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OllamaStatus {
+    InvalidConfiguration(String),
+    Unreachable,
+    Reachable,
+}
+
+impl OllamaStatus {
+    fn is_reachable(&self) -> bool {
+        matches!(self, Self::Reachable)
+    }
+
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::InvalidConfiguration(_) => "invalid_configuration",
+            Self::Unreachable => "unreachable",
+            Self::Reachable => "reachable",
+        }
+    }
+}
+
+fn probe_ollama(port: Result<u16, String>, probe: impl FnOnce(SocketAddr) -> bool) -> OllamaStatus {
+    match port {
+        Ok(port) => {
+            let address = SocketAddr::from(([127, 0, 0, 1], port));
+            if probe(address) {
+                OllamaStatus::Reachable
+            } else {
+                OllamaStatus::Unreachable
+            }
+        }
+        Err(error) => OllamaStatus::InvalidConfiguration(error),
+    }
 }
 
 #[cfg(windows)]
@@ -71,11 +106,6 @@ pub fn check() -> Diagnostics {
         }
     })
     .collect();
-    let port = env::var("PREAGENT_OLLAMA_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .filter(|port| *port > 0)
-        .unwrap_or(11434);
     Diagnostics {
         git,
         codex,
@@ -83,17 +113,20 @@ pub fn check() -> Diagnostics {
         opencode,
         #[cfg(windows)]
         shim_only_agents,
-        ollama: TcpStream::connect_timeout(
-            &SocketAddr::from(([127, 0, 0, 1], port)),
-            Duration::from_millis(250),
-        )
-        .is_ok(),
+        ollama: probe_ollama(crate::slm::local_port(), |address| {
+            TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok()
+        }),
     }
 }
 
 impl Diagnostics {
     pub fn to_text(&self, verbose: bool) -> String {
         let state = |found| if found { "detected" } else { "not detected" };
+        let ollama_state = match &self.ollama {
+            OllamaStatus::InvalidConfiguration(_) => "not checked (invalid configuration)",
+            OllamaStatus::Unreachable => "not reachable",
+            OllamaStatus::Reachable => "reachable (TCP only)",
+        };
         let mut output = format!(
             "Preagent local diagnostics (no cloud calls)\nGit: {}\nCodex: {}\nClaude Code: {}\nOpenCode: {}\nOllama loopback: {}\n\
              CLI detection checks PATH only; no credentials or model access were tested.",
@@ -101,7 +134,7 @@ impl Diagnostics {
             state(self.codex),
             state(self.claude),
             state(self.opencode),
-            state(self.ollama)
+            ollama_state
         );
 
         if !self.codex && !self.claude && !self.opencode {
@@ -117,18 +150,25 @@ impl Diagnostics {
                 self.shim_only_agents.join(", ")
             ));
         }
-        if !self.ollama {
-            output.push_str(
-                "\nOptional: Ollama loopback is not reachable. Start your existing local \
-                 Ollama server if you want --slm or 'preagent models'. \
-                 Rules-based routing works without Ollama.",
-            );
+        match &self.ollama {
+            OllamaStatus::InvalidConfiguration(error) => output.push_str(&format!(
+                "\nOllama configuration error: {error}. Correct PREAGENT_OLLAMA_PORT or unset it. \
+                 Rules-based routing works without Ollama."
+            )),
+            OllamaStatus::Unreachable => output.push_str(
+                "\nOptional Ollama runtime is not reachable at 127.0.0.1. Start your existing \
+                 local server if you want --slm or 'preagent models'. Rules-based routing \
+                 works without Ollama.",
+            ),
+            OllamaStatus::Reachable => output.push_str(
+                "\nOllama accepted a local TCP connection. Model discovery and inference were not tested.",
+            ),
         }
         if verbose {
             output.push_str(
                 "\n\nDetails:\n\
                  - Agent and Git detection inspect PATH; no executable is launched.\n\
-                 - Ollama detection checks only a local TCP connection, not model availability.\n\
+                 - Ollama detection checks only a local TCP connection, not model availability or inference.\n\
                  - Detection does not verify agent credentials, subscriptions or model capability.\n\
                  - Run 'preagent quickstart' for safe examples and 'preagent help run' for agent options.",
             );
@@ -142,8 +182,13 @@ impl Diagnostics {
 
     pub fn to_json(&self) -> String {
         format!(
-            "{{\"git\":{},\"codex\":{},\"claude\":{},\"opencode\":{},\"ollama_loopback\":{}}}",
-            self.git, self.codex, self.claude, self.opencode, self.ollama
+            "{{\"git\":{},\"codex\":{},\"claude\":{},\"opencode\":{},\"ollama_loopback\":{},\"ollama_status\":\"{}\"}}",
+            self.git,
+            self.codex,
+            self.claude,
+            self.opencode,
+            self.ollama.is_reachable(),
+            self.ollama.as_str()
         )
     }
 }
@@ -159,7 +204,7 @@ mod tests {
             codex: false,
             claude: false,
             opencode: false,
-            ollama: false,
+            ollama: OllamaStatus::Unreachable,
             #[cfg(windows)]
             shim_only_agents: Vec::new(),
         };
@@ -170,7 +215,7 @@ mod tests {
         assert!(!text.contains("download a model"));
         assert_eq!(
             report.to_json(),
-            "{\"git\":false,\"codex\":false,\"claude\":false,\"opencode\":false,\"ollama_loopback\":false}"
+            "{\"git\":false,\"codex\":false,\"claude\":false,\"opencode\":false,\"ollama_loopback\":false,\"ollama_status\":\"unreachable\"}"
         );
     }
 
@@ -180,5 +225,33 @@ mod tests {
         assert!(result.to_json().contains("\"ollama_loopback\":"));
         assert!(result.to_text(false).contains("no cloud calls"));
         assert!(result.to_text(true).contains("no executable is launched"));
+    }
+
+    #[test]
+    fn invalid_configuration_does_not_attempt_a_connection() {
+        let mut attempted = false;
+        let status = probe_ollama(Err("invalid configuration".into()), |_| {
+            attempted = true;
+            true
+        });
+        assert!(!attempted);
+        assert_eq!(
+            status,
+            OllamaStatus::InvalidConfiguration("invalid configuration".into())
+        );
+        assert!(!status.is_reachable());
+        assert_eq!(status.as_str(), "invalid_configuration");
+    }
+
+    #[test]
+    fn ollama_probe_uses_only_loopback_and_reports_tcp_state() {
+        let mut observed = None;
+        let status = probe_ollama(Ok(43210), |address| {
+            observed = Some(address);
+            true
+        });
+        assert_eq!(observed.unwrap(), SocketAddr::from(([127, 0, 0, 1], 43210)));
+        assert_eq!(status, OllamaStatus::Reachable);
+        assert!(status.is_reachable());
     }
 }

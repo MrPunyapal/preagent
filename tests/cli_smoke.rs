@@ -1,8 +1,9 @@
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::process::Command;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static SCRATCH_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -511,18 +512,66 @@ fn absent_agents_and_invalid_slm_fail_usefully_without_network() {
 }
 
 #[test]
+fn invalid_ollama_port_is_reported_consistently_without_breaking_rules() {
+    let doctor = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["doctor", "--json"])
+        .env("PREAGENT_OLLAMA_PORT", "not-a-port")
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let doctor_json = String::from_utf8(doctor.stdout).unwrap();
+    assert!(doctor_json.contains("\"ollama_loopback\":false"));
+    assert!(doctor_json.contains("\"ollama_status\":\"invalid_configuration\""));
+
+    let models = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["models", "--json"])
+        .env("PREAGENT_OLLAMA_PORT", "not-a-port")
+        .output()
+        .unwrap();
+    assert_eq!(models.status.code(), Some(1));
+    assert!(models.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&models.stderr).contains("invalid configuration"));
+    assert!(!String::from_utf8_lossy(&models.stderr).contains("Start your existing"));
+
+    let route = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args([
+            "route",
+            "--no-git",
+            "--json",
+            "--slm",
+            "installed-model",
+            "--slm-always",
+            "--slm-timeout",
+            "2",
+            "Fix a critical authentication vulnerability",
+        ])
+        .env("PREAGENT_OLLAMA_PORT", "not-a-port")
+        .output()
+        .unwrap();
+    assert!(route.status.success());
+    let route_json = String::from_utf8(route.stdout).unwrap();
+    assert!(route_json.contains("\"slm_status\":\"unavailable\""));
+    assert!(route_json.contains("\"slm_error\":\"invalid configuration"));
+    assert!(route_json.contains("\"recommended_tier\":\"complex\""));
+
+    let rules_only = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["route", "--no-git", "--json", "Fix README typo"])
+        .env("PREAGENT_OLLAMA_PORT", "not-a-port")
+        .output()
+        .unwrap();
+    assert!(rules_only.status.success());
+    assert!(
+        String::from_utf8_lossy(&rules_only.stdout).contains("\"slm_status\":\"not_requested\"")
+    );
+}
+
+#[test]
 fn cli_lists_models_via_loopback_without_loading_or_downloading_them() {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = std::thread::spawn(move || {
-        use std::io::Read;
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-            .unwrap();
-        let mut request = [0; 8192];
-        let read = stream.read(&mut request).unwrap();
-        let request = std::str::from_utf8(&request[..read]).unwrap();
+        let mut stream = accept_mock_connection(listener);
+        let request = read_mock_request(&mut stream);
         assert!(request.starts_with("GET /api/tags HTTP/1.1"));
         let json = r#"{"models":[{"name":"qwen2.5-coder:1.5b","details":{"format":"gguf"}}]}"#;
         let reply = format!(
@@ -548,6 +597,171 @@ fn cli_lists_models_via_loopback_without_loading_or_downloading_them() {
     assert!(result.contains(r#""models":["qwen2.5-coder:1.5b"]"#));
     assert!(result.contains(r#""model_count":1"#));
     assert!(result.contains(r#""offline_execution_verified":false"#));
+}
+
+fn accept_mock_connection(listener: TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                return stream;
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "mock client did not connect");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("mock accept failed: {error}"),
+        }
+    }
+}
+
+fn read_mock_request(stream: &mut TcpStream) -> String {
+    const MAX_REQUEST: usize = 8192;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut request = Vec::new();
+    let mut expected = None;
+    let mut buffer = [0; 1024];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "mock request timed out");
+        stream.set_read_timeout(Some(remaining)).unwrap();
+        let count = stream.read(&mut buffer).unwrap();
+        assert!(count > 0, "client closed before sending a complete request");
+        request.extend_from_slice(&buffer[..count]);
+        assert!(request.len() <= MAX_REQUEST, "mock request too large");
+
+        if expected.is_none() {
+            if let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                let headers = std::str::from_utf8(&request[..end]).unwrap();
+                let length = headers
+                    .lines()
+                    .skip(1)
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().unwrap())
+                    })
+                    .unwrap_or(0);
+                assert!(length <= MAX_REQUEST - (end + 4), "mock body too large");
+                expected = Some(end + 4 + length);
+            }
+        }
+        if let Some(size) = expected {
+            if request.len() >= size {
+                assert_eq!(request.len(), size, "unexpected trailing request bytes");
+                return String::from_utf8(request).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn slm_timeout_option_uses_local_inference_and_preserves_high_risk_rules() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let mut stream = accept_mock_connection(listener);
+        let request = read_mock_request(&mut stream);
+        assert!(request.starts_with("POST /api/generate HTTP/1.1"));
+        assert!(request.contains("\"model\":\"mock-model\""));
+        let body = r#"{"response":"simple","done":true}"#;
+        stream
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+    });
+    let output = slm_route(port, "2");
+    server.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("\"slm_status\":\"evaluated\""));
+    assert!(report.contains("\"slm_tier\":\"simple\""));
+    assert!(report.contains("\"recommended_tier\":\"complex\""));
+}
+
+fn slm_route(port: u16, seconds: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args([
+            "route",
+            "--no-git",
+            "--json",
+            "--slm",
+            "mock-model",
+            "--slm-timeout",
+            seconds,
+            "--slm-always",
+            "Fix a critical authentication vulnerability",
+        ])
+        .env("PREAGENT_OLLAMA_PORT", port.to_string())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cli_slm_timeout_expires_and_preserves_rules() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let mut stream = accept_mock_connection(listener);
+        assert!(read_mock_request(&mut stream).starts_with("POST /api/generate HTTP/1.1"));
+        // Hold the response open until the client times out and closes the socket.
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut byte = [0];
+        assert_eq!(
+            stream
+                .read(&mut byte)
+                .expect("client did not close on timeout"),
+            0
+        );
+    });
+    let output = slm_route(port, "1");
+    server.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("\"slm_status\":\"unavailable\""));
+    assert!(report.contains("local inference timed out after 1s while waiting for a response"));
+    assert!(report.contains("\"slm_tier\":null"));
+    assert!(report.contains("\"recommended_tier\":\"complex\""));
+}
+
+#[test]
+fn rules_only_routing_does_not_connect_to_configured_ollama() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["route", "--no-git", "--json", "Fix README typo"])
+        .env(
+            "PREAGENT_OLLAMA_PORT",
+            listener.local_addr().unwrap().port().to_string(),
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(report.contains("\"slm_status\":\"not_requested\""));
+    assert!(report.contains("\"recommended_tier\":\"simple\""));
+    assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
 }
 
 #[test]

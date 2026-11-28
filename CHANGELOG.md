@@ -8,6 +8,9 @@ unpublished v0.1.0 release candidate; no GitHub release exists yet.
 
 ### Included
 
+- Bounded optional Ollama inference with an explicit `--slm-timeout` override,
+  consistent loopback port validation, clearer failure diagnostics and
+  deterministic rules-only fallback.
 - Rust CLI with deterministic, explainable simple/standard/complex task tiers.
 - Optional local Ollama classification and local registered-model discovery;
   both are opt-in and never download a model.

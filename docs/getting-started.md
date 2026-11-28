@@ -121,8 +121,24 @@ model, you may explicitly opt into local model listing and classification:
 ```sh
 preagent models
 preagent route --slm YOUR_INSTALLED_MODEL "Investigate an issue"
+preagent route --slm YOUR_INSTALLED_MODEL --slm-timeout 120 "Investigate an issue"
 preagent run --dry-run --oss --local-provider ollama --model YOUR_INSTALLED_MODEL --prompt-file task.txt
 ```
+
+The existing 60-second total inference deadline can be overridden with
+`--slm-timeout` from 1 to 300 seconds. Model discovery still uses a
+separate 5-second limit. If inference fails or times out, Preagent reports the
+reason and keeps the deterministic rules-based route. Use `preagent doctor`
+to distinguish an invalid `PREAGENT_OLLAMA_PORT` from an unreachable local
+Ollama service; an Ollama TCP response does not prove a model can generate.
+
+`doctor --json` keeps the `ollama_loopback` boolean and adds `ollama_status`:
+
+- `invalid_configuration`: the port is invalid and no connection was attempted.
+- `unreachable`: the TCP probe failed.
+- `reachable`: the TCP probe succeeded. Model discovery and generation are untested.
+
+`ollama_loopback` is true only when `ollama_status` is `reachable`.
 
 After checking that your installed model is compatible with your chosen
 native coding agent, you can remove `--dry-run` to launch the agent.

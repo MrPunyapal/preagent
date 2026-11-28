@@ -29,6 +29,7 @@ pub struct Options {
     pub local_provider: Option<String>,
     pub model: Option<String>,
     pub slm: Option<String>,
+    pub slm_timeout_secs: Option<u64>,
     pub slm_always: bool,
     pub effort: Option<String>,
 }
@@ -49,7 +50,8 @@ pub enum Action {
 pub const HELP: &str = "preagent - offline-first pre-agent for coding assistants
 
 USAGE
-    preagent route [--json] [--no-git] [--slm MODEL] [--slm-always] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent route [--json] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
+                   [--slm-always] [--stdin|--prompt-file PATH] [<prompt>]
     preagent run [--agent codex|claude|opencode] [--dry-run] [--oss]
                  [--local-provider ollama|lmstudio] [--model NAME]
                  [--effort LEVEL] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]
@@ -82,6 +84,7 @@ OPTIONS
     --stdin            Read an exact UTF-8 prompt from stdin (max 1 MiB).
     --prompt-file PATH Read an exact UTF-8 prompt from a file (max 1 MiB).
     --slm MODEL        Use installed Ollama model via loopback (route only).
+    --slm-timeout      Total inference timeout in seconds, 1-300 (default 60).
     --slm-always       Consult SLM even on unambiguous prompts.
     --no-git           Do not inspect local Git metadata.
     --dry-run          Preview native agent arguments without launching it.
@@ -145,7 +148,8 @@ NOTES
     Run 'preagent quickstart' for first-time setup."#;
 
 pub const ROUTE_HELP: &str = r#"USAGE
-    preagent route [--json] [--no-git] [--slm MODEL] [--slm-always]
+    preagent route [--json] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
+                   [--slm-always]
                    [--stdin|--prompt-file PATH] [<prompt>]
 
 EXAMPLES
@@ -153,10 +157,13 @@ EXAMPLES
     preagent route --json --no-git "Update README"
     preagent route --prompt-file task.txt
     preagent route --slm INSTALLED_MODEL --slm-always "Investigate bug"
+    preagent route --slm INSTALLED_MODEL --slm-timeout 15 "Investigate bug"
 
 NOTES
     Classification is advisory and never changes a selected agent's model.
     --slm requires an installed model and loopback Ollama; it is opt-in.
+    --slm-timeout sets one total connection/write/read deadline (default 60s, range 1-300s).
+    It requires --slm and does not change the separate 5s model-discovery timeout.
     --stdin reads exact UTF-8 until EOF; prompt files also preserve whitespace.
     Run 'preagent quickstart' for first-time setup."#;
 
@@ -307,6 +314,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 options.prompt_file = Some(next_value(&mut args, "--prompt-file")?);
             }
             "--slm" if !is_run => options.slm = Some(next_value(&mut args, "--slm")?),
+            "--slm-timeout" if !is_run => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "missing value for --slm-timeout".to_string())?;
+                let timeout = raw.parse::<u64>().ok().filter(|seconds| {
+                    (1..=crate::slm::MAX_INFERENCE_TIMEOUT_SECS).contains(seconds)
+                });
+                options.slm_timeout_secs = Some(timeout.ok_or_else(|| {
+                    format!(
+                        "--slm-timeout must be an integer from 1 to {} seconds",
+                        crate::slm::MAX_INFERENCE_TIMEOUT_SECS
+                    )
+                })?);
+            }
             "--slm-always" if !is_run => options.slm_always = true,
             "--json" if !is_run => options.json = true,
             "--dry-run" if is_run => options.dry_run = true,
@@ -379,6 +400,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         if options.slm_always && options.slm.is_none() {
             return Err("--slm-always requires --slm MODEL".to_string());
         }
+        if options.slm_timeout_secs.is_some() && options.slm.is_none() {
+            return Err("--slm-timeout requires --slm MODEL".to_string());
+        }
         Ok(Action::Route(options))
     }
 }
@@ -422,6 +446,45 @@ mod tests {
         assert!(options.slm_always);
         assert!(parse_words(&["route", "--slm-always", "fix"]).is_err());
         assert!(parse_words(&["run", "--slm", "model", "fix"]).is_err());
+    }
+
+    #[test]
+    fn slm_timeout_is_bounded_explicit_and_route_only() {
+        let Action::Route(defaults) = parse_words(&["route", "--slm", "model", "fix"]).unwrap()
+        else {
+            panic!("expected route");
+        };
+        assert_eq!(defaults.slm_timeout_secs, None);
+        assert_eq!(crate::slm::DEFAULT_INFERENCE_TIMEOUT_SECS, 60);
+
+        for seconds in ["1", "15", "300"] {
+            let Action::Route(options) =
+                parse_words(&["route", "--slm", "model", "--slm-timeout", seconds, "fix"]).unwrap()
+            else {
+                panic!("expected route");
+            };
+            assert_eq!(options.slm_timeout_secs, Some(seconds.parse().unwrap()));
+        }
+        for seconds in ["0", "-1", "301", "nope", "18446744073709551616"] {
+            assert!(
+                parse_words(&["route", "--slm", "model", "--slm-timeout", seconds, "fix",])
+                    .is_err()
+            );
+        }
+        assert!(parse_words(&["route", "--slm-timeout", "15", "fix"])
+            .unwrap_err()
+            .contains("requires --slm MODEL"));
+        assert!(parse_words(&["route", "--slm", "model", "--slm-timeout"])
+            .unwrap_err()
+            .contains("missing value"));
+        assert!(parse_words(&["run", "--slm-timeout", "15", "fix"]).is_err());
+
+        let Action::Route(literal) = parse_words(&["route", "--", "--slm-timeout", "15"]).unwrap()
+        else {
+            panic!("expected route");
+        };
+        assert_eq!(literal.prompt, "--slm-timeout 15");
+        assert_eq!(literal.slm_timeout_secs, None);
     }
 
     #[test]

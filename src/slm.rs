@@ -2,12 +2,16 @@
 //! No model downloads or remote provider endpoints. Invalid responses fail back
 //! to the deterministic router; this classifier never executes model output.
 use crate::router::Tier;
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 const MAX_REPLY_BYTES: u64 = 256 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(60);
+pub const DEFAULT_INFERENCE_TIMEOUT_SECS: u64 = 60;
+pub const MAX_INFERENCE_TIMEOUT_SECS: u64 = 300;
+const MODEL_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_OLLAMA_PORT: u16 = 11434;
 
 pub fn safer_tier(baseline: Tier, suggested: Tier) -> Tier {
     match (baseline, suggested) {
@@ -25,18 +29,34 @@ fn valid_model_name(model: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_./:-".contains(&b))
 }
 
-fn local_port() -> Result<u16, String> {
-    Ok(match std::env::var("PREAGENT_OLLAMA_PORT") {
-        Ok(value) => value
-            .parse::<u16>()
-            .ok()
-            .filter(|value| *value != 0)
-            .ok_or("PREAGENT_OLLAMA_PORT must be a nonzero port")?,
-        Err(_) => 11434,
-    })
+fn parse_local_port(value: Option<&OsStr>) -> Result<u16, String> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_OLLAMA_PORT);
+    };
+    value
+        .to_str()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .ok_or_else(|| {
+            "invalid configuration: PREAGENT_OLLAMA_PORT must be a decimal port from 1 to 65535"
+                .to_string()
+        })
+}
+
+pub(crate) fn local_port() -> Result<u16, String> {
+    let value = std::env::var_os("PREAGENT_OLLAMA_PORT");
+    parse_local_port(value.as_deref())
 }
 
 pub fn classify(prompt: &str, model: &str) -> Result<Tier, String> {
+    classify_with_timeout(
+        prompt,
+        model,
+        Duration::from_secs(DEFAULT_INFERENCE_TIMEOUT_SECS),
+    )
+}
+
+pub fn classify_with_timeout(prompt: &str, model: &str, timeout: Duration) -> Result<Tier, String> {
     if !valid_model_name(model) {
         return Err("invalid local model identifier".to_string());
     }
@@ -44,7 +64,7 @@ pub fn classify(prompt: &str, model: &str) -> Result<Tier, String> {
         SocketAddr::from(([127, 0, 0, 1], local_port()?)),
         prompt,
         model,
-        TIMEOUT,
+        timeout,
     )
 }
 
@@ -53,17 +73,26 @@ pub fn classify(prompt: &str, model: &str) -> Result<Tier, String> {
 pub fn installed_models() -> Result<Vec<String>, String> {
     query_models(
         SocketAddr::from(([127, 0, 0, 1], local_port()?)),
-        Duration::from_secs(5),
+        MODEL_DISCOVERY_TIMEOUT,
     )
 }
 
 fn query_models(address: SocketAddr, timeout: Duration) -> Result<Vec<String>, String> {
     let request = "GET /api/tags HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-    let raw = send_request(address, request, timeout)?;
-    let body = parse_http_body(&raw)?;
-    let text =
-        std::str::from_utf8(&body).map_err(|_| "local models response is not valid UTF-8")?;
-    model_names(text)
+    let raw = send_request(address, request, timeout, "model discovery")?;
+    parse_models_response(&raw)
+}
+
+fn parse_models_response(raw: &[u8]) -> Result<Vec<String>, String> {
+    let body = parse_http_body(raw).map_err(|error| match error {
+        HttpError::Status(status) => format!(
+            "local model discovery returned HTTP {status}; check that the local service supports Ollama /api/tags"
+        ),
+        HttpError::Malformed(message) => format!("model discovery failed: {message}"),
+    })?;
+    let text = std::str::from_utf8(&body)
+        .map_err(|_| "model discovery failed: local models response is not valid UTF-8")?;
+    model_names(text).map_err(|error| format!("model discovery failed: {error}"))
 }
 
 fn query(
@@ -93,54 +122,94 @@ fn query(
         body.len(),
         body
     );
-    let raw = send_request(address, &request, timeout)?;
+    let raw = send_request(address, &request, timeout, "inference")?;
     parse_http_response(&raw)
 }
 
-fn send_request(address: SocketAddr, request: &str, timeout: Duration) -> Result<Vec<u8>, String> {
+fn send_request(
+    address: SocketAddr,
+    request: &str,
+    timeout: Duration,
+    operation: &'static str,
+) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + timeout;
-    let mut stream = TcpStream::connect_timeout(&address, timeout)
-        .map_err(|error| format!("cannot connect to local Ollama ({error})"))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|error| format!("failed to set local read timeout ({error})"))?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|error| format!("failed to set local write timeout ({error})"))?;
+    let connect_timeout = remaining(deadline, operation, timeout, "connecting")?;
+    let mut stream = TcpStream::connect_timeout(&address, connect_timeout).map_err(|error| {
+        if is_timeout_error(&error) {
+            timeout_error(operation, timeout, "connecting to Ollama")
+        } else {
+            format!("local Ollama runtime is unreachable at {address} ({error})")
+        }
+    })?;
     let mut pending = request.as_bytes();
     while !pending.is_empty() {
+        let write_timeout = remaining(deadline, operation, timeout, "sending the request")?;
         stream
-            .set_write_timeout(Some(remaining(deadline)?))
+            .set_write_timeout(Some(write_timeout))
             .map_err(|error| format!("failed to set local write timeout ({error})"))?;
-        let written = stream
-            .write(pending)
-            .map_err(|error| format!("failed to send local request ({error})"))?;
+        let written = stream.write(pending).map_err(|error| {
+            if is_timeout_error(&error) {
+                timeout_error(operation, timeout, "sending the request")
+            } else {
+                format!("local {operation} request failed while sending ({error})")
+            }
+        })?;
         if written == 0 {
-            return Err("local connection closed while sending".into());
+            return Err(format!("local {operation} connection closed while sending"));
         }
         pending = &pending[written..];
     }
     let mut raw = Vec::new();
     loop {
+        let read_timeout = remaining(deadline, operation, timeout, "waiting for a response")?;
         stream
-            .set_read_timeout(Some(remaining(deadline)?))
+            .set_read_timeout(Some(read_timeout))
             .map_err(|error| format!("failed to set local read timeout ({error})"))?;
         let mut buffer = [0; 8192];
-        let read = stream
-            .read(&mut buffer)
-            .map_err(|error| format!("local inference timed out or failed ({error})"))?;
+        let read = stream.read(&mut buffer).map_err(|error| {
+            if is_timeout_error(&error) {
+                timeout_error(operation, timeout, "waiting for a response")
+            } else {
+                format!("local {operation} failed while reading ({error})")
+            }
+        })?;
         if read == 0 {
             break;
         }
         raw.extend_from_slice(&buffer[..read]);
         if raw.len() as u64 > MAX_REPLY_BYTES {
-            return Err("local response exceeded size limit".to_string());
+            return Err(response_error(operation, "response exceeded size limit"));
         }
-        if framed_response_complete(&raw)? {
+        if framed_response_complete(&raw).map_err(|error| response_error(operation, &error))? {
             break;
         }
     }
+    remaining(deadline, operation, timeout, "receiving the response")?;
     Ok(raw)
+}
+
+fn response_error(operation: &str, error: &str) -> String {
+    if operation == "inference" {
+        format!("invalid or unsupported model response: {error}")
+    } else {
+        format!("model discovery failed: {error}")
+    }
+}
+
+fn timeout_error(operation: &str, timeout: Duration, phase: &str) -> String {
+    let duration = if timeout.subsec_nanos() == 0 {
+        format!("{}s", timeout.as_secs())
+    } else {
+        format!("{:.3}s", timeout.as_secs_f64())
+    };
+    format!("local {operation} timed out after {duration} while {phase}")
+}
+
+fn is_timeout_error(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )
 }
 
 // HTTP/1.1 servers may keep a socket open even after a complete response.
@@ -213,27 +282,51 @@ fn chunked_response_complete(mut payload: &[u8]) -> Result<bool, String> {
     }
 }
 
-fn remaining(deadline: Instant) -> Result<Duration, String> {
+fn remaining(
+    deadline: Instant,
+    operation: &str,
+    timeout: Duration,
+    phase: &str,
+) -> Result<Duration, String> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|duration| !duration.is_zero())
-        .ok_or_else(|| "local inference exceeded total timeout".to_string())
+        .ok_or_else(|| timeout_error(operation, timeout, phase))
 }
 
 fn parse_http_response(raw: &[u8]) -> Result<Tier, String> {
-    let body = parse_http_body(raw)?;
-    let document =
-        std::str::from_utf8(&body).map_err(|_| "local model response is not valid UTF-8")?;
-    let reply = response_field(document)?;
+    let body = parse_http_body(raw).map_err(|error| match error {
+        HttpError::Status(404) => "local inference returned HTTP 404; the model or inference endpoint may be unavailable. Run 'preagent models' to check registered models".into(),
+        HttpError::Status(status) => format!("local inference returned HTTP {status}; check the Ollama runtime logs"),
+        HttpError::Malformed(message) => response_error("inference", &message),
+    })?;
+    let document = std::str::from_utf8(&body)
+        .map_err(|_| "invalid or unsupported model response: response is not valid UTF-8")?;
+    let reply = response_field(document)
+        .map_err(|error| format!("invalid or unsupported model response: {error}"))?;
     match reply.trim().to_ascii_lowercase().as_str() {
         "simple" => Ok(Tier::Simple),
         "standard" => Ok(Tier::Standard),
         "complex" => Ok(Tier::Complex),
-        _ => Err("local SLM did not return one recognized tier".to_string()),
+        _ => Err(
+            "invalid or unsupported model response: expected simple, standard, or complex"
+                .to_string(),
+        ),
     }
 }
 
-fn parse_http_body(raw: &[u8]) -> Result<Vec<u8>, String> {
+enum HttpError {
+    Status(u16),
+    Malformed(String),
+}
+
+impl From<&str> for HttpError {
+    fn from(message: &str) -> Self {
+        Self::Malformed(message.into())
+    }
+}
+
+fn parse_http_body(raw: &[u8]) -> Result<Vec<u8>, HttpError> {
     let header_end = raw
         .windows(4)
         .position(|bytes| bytes == b"\r\n\r\n")
@@ -251,10 +344,14 @@ fn parse_http_body(raw: &[u8]) -> Result<Vec<u8>, String> {
     let status = status_line
         .next()
         .ok_or("local server sent no HTTP status")?;
-    if status != "200" {
-        return Err(format!(
-            "local Ollama returned HTTP {status}; check installed model"
-        ));
+    if status.len() != 3 || !status.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("local server sent invalid HTTP status".into());
+    }
+    let status = status
+        .parse()
+        .map_err(|_| "local server sent invalid HTTP status")?;
+    if status != 200 {
+        return Err(HttpError::Status(status));
     }
     let mut chunked = false;
     let mut content_length = None;
@@ -285,7 +382,7 @@ fn parse_http_body(raw: &[u8]) -> Result<Vec<u8>, String> {
         return Err("local response length does not match Content-Length".into());
     }
     let body = if chunked {
-        decode_chunks(payload)?
+        decode_chunks(payload).map_err(HttpError::Malformed)?
     } else {
         payload.to_vec()
     };
@@ -636,8 +733,29 @@ impl JsonParser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn validates_port_configuration_without_fallback() {
+        assert_eq!(parse_local_port(None).unwrap(), 11434);
+        assert_eq!(parse_local_port(Some(OsStr::new("1"))).unwrap(), 1);
+        assert_eq!(parse_local_port(Some(OsStr::new("65535"))).unwrap(), 65535);
+        for value in [
+            "",
+            "0",
+            "65536",
+            "-1",
+            "ollama",
+            " 11434",
+            "999999999999999999999",
+        ] {
+            assert!(parse_local_port(Some(OsStr::new(value)))
+                .unwrap_err()
+                .contains("invalid configuration"));
+        }
+    }
 
     #[test]
     fn handles_http_json_and_rejects_extra_prose() {
@@ -719,6 +837,24 @@ mod tests {
     }
 
     #[test]
+    fn reports_http_status_by_operation_and_separates_malformed_responses() {
+        let missing = parse_http_response(b"HTTP/1.1 404 Not Found\r\n\r\n{}").unwrap_err();
+        assert!(missing.contains("HTTP 404"));
+        assert!(missing.contains("model or inference endpoint may be unavailable"));
+
+        let malformed = parse_http_response(b"not HTTP").unwrap_err();
+        assert!(malformed.contains("invalid or unsupported model response"));
+
+        for status in ["404 Not Found", "500 Internal Server Error"] {
+            let raw = format!("HTTP/1.1 {status}\r\n\r\n{}", "{}");
+            let discovery = parse_models_response(raw.as_bytes()).unwrap_err();
+            assert!(discovery.contains(&status[..3]));
+            assert!(discovery.contains("/api/tags"));
+            assert!(!discovery.contains("installed model"));
+        }
+    }
+
+    #[test]
     fn total_deadline_bounds_a_trickling_response() {
         let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = server.local_addr().unwrap();
@@ -737,7 +873,8 @@ mod tests {
             }
         });
         let start = Instant::now();
-        assert!(query(address, "test", "mock", Duration::from_millis(150)).is_err());
+        let error = query(address, "test", "mock", Duration::from_millis(150)).unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
         assert!(start.elapsed() < Duration::from_secs(2));
         child.join().unwrap();
     }
@@ -747,7 +884,11 @@ mod tests {
         let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = server.local_addr().unwrap();
         drop(server);
-        assert!(query(address, "test", "mock", Duration::from_millis(100)).is_err());
+        let error = query(address, "test", "mock", Duration::from_millis(100)).unwrap_err();
+        assert!(
+            error.contains("runtime is unreachable") || error.contains("timed out"),
+            "{error}"
+        );
         let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = server.local_addr().unwrap();
         let child = thread::spawn(move || {

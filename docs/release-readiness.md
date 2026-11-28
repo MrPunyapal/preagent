@@ -4,6 +4,20 @@
 checks passed on 2026-11-16 with the explicit local configuration below. Main
 CI artifacts may be used to verify the candidate before a release is authorized.
 
+## Local inference reliability follow-up (2026-11-29)
+
+This follow-up makes the existing 60-second inference deadline configurable
+with `--slm-timeout` (1–300 seconds) and adds consistent
+`PREAGENT_OLLAMA_PORT` validation across `doctor`, `models`,
+and inference, and more actionable distinction between configuration,
+connection, timeout, HTTP status, and malformed-response errors. Rules-only
+routing remains available when local inference fails. Local validation and the
+runtime diagnosis are recorded in the
+[Windows validation report](windows-validation.md#local-inference-reliability-follow-up-2026-11-29).
+Verify the Windows, Linux, macOS, and Rust 1.74 jobs in the
+[CI run for the candidate commit](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml).
+The run links in the historical sections below apply to their stated commits.
+
 ## Follow-up validation (2026-11-28)
 
 The local UX/DX checks found and corrected a global-help synopsis omission for
