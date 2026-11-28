@@ -251,23 +251,29 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     }
 
     let arguments: Vec<String> = args.collect();
-    if arguments
-        .iter()
-        .take_while(|argument| argument.as_str() != "--")
-        .any(|argument| argument == "--help" || argument == "-h")
-    {
-        return Ok(Action::Help(Some(command)));
+    if command == "heldout" {
+        let help = match arguments.as_slice() {
+            [flag] => flag == "--help" || flag == "-h",
+            [subcommand, flag] => {
+                matches!(subcommand.as_str(), "list" | "route" | "prepare" | "grade")
+                    && (flag == "--help" || flag == "-h")
+            }
+            _ => false,
+        };
+        if help {
+            return Ok(Action::Help(Some(command)));
+        }
+        return crate::heldout::parse(arguments.into_iter()).map(Action::Heldout);
     }
     let mut args = arguments.into_iter();
-    if command == "heldout" {
-        return crate::heldout::parse(args).map(Action::Heldout);
-    }
 
     if command == "eval" || command == "doctor" || command == "models" {
         let mut json = false;
         let mut verbose = false;
         for option in args {
-            if option == "--json" {
+            if option == "--help" || option == "-h" {
+                return Ok(Action::Help(Some(command)));
+            } else if option == "--json" {
                 json = true;
             } else if command == "doctor" && option == "--verbose" {
                 verbose = true;
@@ -290,6 +296,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     let mut prompt_words = Vec::new();
     while let Some(argument) = args.next() {
         match argument.as_str() {
+            "--help" | "-h" => return Ok(Action::Help(Some(command))),
             "--" => {
                 prompt_words.extend(args);
                 break;
@@ -571,6 +578,8 @@ mod tests {
         assert!(parse_words(&["run", "--model"]).is_err());
         assert!(parse_words(&["route", "   "]).is_err());
         assert!(parse_words(&["run", "--model", "-h", "fix"]).is_err());
+        assert!(parse_words(&["run", "--model", "--help", "fix"]).is_err());
+        assert!(parse_words(&["run", "--prompt-file", "--help"]).is_err());
         assert!(parse_words(&["run", "--model", "-c", "fix"]).is_err());
     }
 
