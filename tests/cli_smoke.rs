@@ -156,6 +156,35 @@ fn run_dry_run_does_not_need_codex_installed() {
 }
 
 #[test]
+fn first_run_help_is_safe_and_command_specific() {
+    for arguments in [
+        vec!["quickstart"],
+        vec!["help", "run"],
+        vec!["run", "--help"],
+        vec!["help", "route"],
+        vec!["doctor", "--help"],
+        vec!["heldout", "list", "--help"],
+    ] {
+        let output = preagent(&arguments);
+        assert!(output.status.success(), "{arguments:?}");
+        assert!(output.stderr.is_empty());
+    }
+    let quickstart = preagent(&["quickstart"]);
+    let output = String::from_utf8(quickstart.stdout).unwrap();
+    assert!(output.contains("preagent run --dry-run"));
+    assert!(output.contains("preagent doctor"));
+    assert!(output.contains("never installs a model"));
+
+    let run_help = String::from_utf8(preagent(&["run", "--help"]).stdout).unwrap();
+    assert!(run_help.contains("--prompt-file"));
+    assert!(run_help.contains("terminal stdin"));
+
+    let literal = preagent(&["run", "--dry-run", "--no-git", "--", "--help"]);
+    assert!(literal.status.success());
+    assert!(String::from_utf8(literal.stdout).unwrap().contains(r#""--help""#));
+}
+
+#[test]
 fn rejects_invalid_flags() {
     let output = preagent(&["route", "--bad-option", "prompt"]);
     assert_eq!(output.status.code(), Some(2));

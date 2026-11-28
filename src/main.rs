@@ -22,8 +22,12 @@ fn main() -> ExitCode {
     };
 
     match action {
-        Action::Help => {
-            println!("{}", cli::HELP);
+        Action::Help(topic) => {
+            println!("{}", cli::help(topic.as_deref()));
+            ExitCode::SUCCESS
+        }
+        Action::Quickstart => {
+            println!("{}", cli::QUICKSTART);
             ExitCode::SUCCESS
         }
         Action::Version => {
@@ -106,12 +110,12 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Action::Doctor { json } => {
+        Action::Doctor { json, verbose } => {
             let results = doctor::check();
             if json {
                 println!("{}", results.to_json());
             } else {
-                println!("{}", results.to_text());
+                println!("{}", results.to_text(verbose));
             }
             ExitCode::SUCCESS
         }
@@ -140,6 +144,9 @@ fn main() -> ExitCode {
             }
             Err(message) => {
                 eprintln!("preagent: cannot list local Ollama models: {message}");
+                eprintln!(
+                    "preagent: hint: start your existing Ollama server, then run 'preagent doctor'; no model is downloaded"
+                );
                 ExitCode::FAILURE
             }
         },

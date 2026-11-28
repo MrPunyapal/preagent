@@ -35,12 +35,13 @@ pub struct Options {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    Help,
+    Help(Option<String>),
+    Quickstart,
     Version,
     Route(Options),
     Run(Options),
     Eval { json: bool },
-    Doctor { json: bool },
+    Doctor { json: bool, verbose: bool },
     Models { json: bool },
     Heldout(crate::heldout::Command),
 }
@@ -55,6 +56,8 @@ USAGE
     preagent eval [--json]
     preagent doctor [--json]
     preagent models [--json]
+    preagent quickstart
+    preagent help [command]
     preagent heldout list [--json]
     preagent heldout route [--json] [--slm INSTALLED_MODEL]
     preagent heldout prepare TASK LOCAL_CLONE NEW_DIRECTORY
@@ -68,10 +71,14 @@ COMMANDS
     eval     Score the built-in, labeled routing smoke corpus (no AI calls).
     doctor   Report installed agents and loopback Ollama availability.
     models   List models registered with local Ollama (no downloads).
+    quickstart  Safe, dependency-free getting-started instructions.
+    help     Show help for a command (e.g. preagent help run).
     heldout  Frozen task evaluation without paid coding-agent runs.
 
 OPTIONS
+    --help, -h         Show global or command-specific help.
     --json             Machine-readable route or evaluation output.
+    --verbose          Detailed local diagnostic guidance (doctor only).
     --stdin            Read an exact UTF-8 prompt from stdin (max 1 MiB).
     --prompt-file PATH Read an exact UTF-8 prompt from a file (max 1 MiB).
     --slm MODEL        Use installed Ollama model via loopback (route only).
@@ -91,33 +98,188 @@ Automatic model choice and prompt improvements are future milestones.
 A Codex cloud model may incur provider charges. Use --oss with a verified
 local model and runtime for a fully local execution workflow.";
 
+pub const QUICKSTART: &str = r#"PREAGENT QUICKSTART
+
+1. Check which coding agents are installed (nothing is launched):
+       preagent doctor
+       preagent doctor --verbose
+
+2. Classify a task locally (no AI provider is contacted):
+       preagent route "Fix the failing login test"
+
+3. Preview the exact agent arguments without launching an agent:
+       preagent run --dry-run "Fix the failing login test"
+
+4. Start a coding agent you have installed:
+       preagent run "Fix the failing login test"
+
+For a multiline prompt AND an interactive agent terminal:
+       preagent run --prompt-file task.txt
+
+For local Codex inference, first verify an installed, compatible model:
+       preagent models
+       preagent run --oss --local-provider ollama --model MODEL --prompt-file task.txt
+
+Model/provider support and charges are controlled by the selected agent.
+Preagent never installs a model, selects a paid provider, or rewrites the prompt.
+Run 'preagent help run' for flags or read docs/getting-started.md."#;
+
+pub const RUN_HELP: &str = r#"USAGE
+    preagent run [--agent codex|claude|opencode] [--dry-run] [--no-git]
+                 [--oss] [--local-provider ollama|lmstudio] [--model NAME]
+                 [--effort LEVEL] [--stdin|--prompt-file PATH] [<prompt>]
+
+EXAMPLES
+    preagent run --dry-run "Fix the failing login test"
+    preagent run --agent claude "Refactor this function"
+    preagent run --prompt-file task.txt
+    preagent run --oss --local-provider ollama --model MODEL --effort none --prompt-file task.txt
+
+NOTES
+    The original prompt is passed as one argument without a shell.
+    --prompt-file preserves terminal stdin for the interactive agent.
+    --stdin reads until EOF; prefer --prompt-file for interactive sessions.
+    --effort is explicit only; none is Codex-only. No automatic model choice.
+    Cloud agents may use paid services; verify the provider yourself.
+    Use -- before a positional prompt beginning with a hyphen.
+    Run 'preagent quickstart' for first-time setup."#;
+
+pub const ROUTE_HELP: &str = r#"USAGE
+    preagent route [--json] [--no-git] [--slm MODEL] [--slm-always]
+                   [--stdin|--prompt-file PATH] [<prompt>]
+
+EXAMPLES
+    preagent route "Fix the failing login test"
+    preagent route --json --no-git "Update README"
+    preagent route --prompt-file task.txt
+    preagent route --slm INSTALLED_MODEL --slm-always "Investigate bug"
+
+NOTES
+    Classification is advisory and never changes a selected agent's model.
+    --slm requires an installed model and loopback Ollama; it is opt-in.
+    --stdin reads exact UTF-8 until EOF; prompt files also preserve whitespace.
+    Run 'preagent quickstart' for first-time setup."#;
+
+pub const DOCTOR_HELP: &str = r#"USAGE
+    preagent doctor [--json|--verbose]
+
+EXAMPLES
+    preagent doctor
+    preagent doctor --verbose
+    preagent doctor --json
+
+NOTES
+    Only checks PATH and whether local Ollama accepts a loopback connection.
+    Does not launch agents, authenticate, download models, or contact cloud APIs.
+    On Windows, coding-agent .cmd/.bat shims are not eligible; a native .exe is required.
+    --json preserves the stable machine-readable diagnostic fields."#;
+
+pub const MODELS_HELP: &str = r#"USAGE
+    preagent models [--json]
+
+    Lists model names from an already running local Ollama instance.
+    It never downloads, loads or tests a model. Model support is unverified.
+    See 'preagent doctor' if localhost Ollama is unavailable."#;
+
+pub const EVAL_HELP: &str = r#"USAGE
+    preagent eval [--json]
+
+    Run the hand-labeled routing regression smoke corpus.
+    This is not a coding-agent performance benchmark."#;
+
+pub const HELDOUT_HELP: &str = r#"USAGE
+    preagent heldout list [--json]
+    preagent heldout route [--json] [--slm INSTALLED_MODEL]
+    preagent heldout prepare TASK LOCAL_CLONE NEW_DIRECTORY
+    preagent heldout grade TASK CANDIDATE_DIRECTORY
+
+    Experimental pinned evaluation controls. See evals/heldout/README.md.
+    The unfinished v2 candidate set is not a performance benchmark."#;
+
+pub fn help(topic: Option<&str>) -> &'static str {
+    match topic {
+        Some("run") => RUN_HELP,
+        Some("route") => ROUTE_HELP,
+        Some("doctor") => DOCTOR_HELP,
+        Some("models") => MODELS_HELP,
+        Some("eval") => EVAL_HELP,
+        Some("heldout") => HELDOUT_HELP,
+        Some("quickstart") => QUICKSTART,
+        _ => HELP,
+    }
+}
+
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     let mut args = args.into_iter();
     let Some(command) = args.next() else {
         return Ok(Action::Help);
     };
     match command.as_str() {
-        "-h" | "--help" | "help" => return Ok(Action::Help),
+        "-h" | "--help" => return Ok(Action::Help(None)),
         "-V" | "--version" | "version" => return Ok(Action::Version),
+        "help" => {
+            let topic = args.next();
+            if args.next().is_some() {
+                return Err("usage: preagent help [command]".to_string());
+            }
+            if let Some(name) = topic.as_deref() {
+                if !matches!(
+                    name,
+                    "run" | "route" | "doctor" | "models" | "eval" | "heldout" | "quickstart"
+                ) {
+                    return Err(format!("unknown help topic '{name}'"));
+                }
+            }
+            return Ok(Action::Help(topic));
+        }
+        "quickstart" => {
+            let next = args.next();
+            return match next.as_deref() {
+                None => Ok(Action::Quickstart),
+                Some("--help") | Some("-h") if args.next().is_none() => {
+                    Ok(Action::Help(Some(command)))
+                }
+                _ => Err("quickstart takes no arguments; run 'preagent quickstart'".to_string()),
+            };
+        }
         "route" | "run" | "eval" | "doctor" | "models" | "heldout" => {}
-        _ => return Err(format!("unknown command '{command}'")),
+        _ => {
+            return Err(format!(
+                "unknown command '{command}'; run 'preagent --help' to list commands"
+            ));
+        }
     }
 
+    let arguments: Vec<String> = args.collect();
+    if arguments
+        .iter()
+        .take_while(|argument| argument.as_str() != "--")
+        .any(|argument| argument == "--help" || argument == "-h")
+    {
+        return Ok(Action::Help(Some(command)));
+    }
+    let args = arguments.into_iter();
     if command == "heldout" {
         return crate::heldout::parse(args).map(Action::Heldout);
     }
 
     if command == "eval" || command == "doctor" || command == "models" {
         let mut json = false;
+        let mut verbose = false;
         for option in args {
             if option == "--json" {
                 json = true;
+            } else if command == "doctor" && option == "--verbose" {
+                verbose = true;
             } else {
                 return Err(format!("unknown option '{option}' for {command}"));
             }
         }
+        if json && verbose {
+            return Err("--json and --verbose cannot be combined".to_string());
+        }
         return match command.as_str() {
-            "doctor" => Ok(Action::Doctor { json }),
+            "doctor" => Ok(Action::Doctor { json, verbose }),
             "models" => Ok(Action::Models { json }),
             _ => Ok(Action::Eval { json }),
         };
@@ -287,16 +449,21 @@ mod tests {
     fn doctor_accepts_json_without_prompt() {
         assert_eq!(
             parse_words(&["doctor"]).unwrap(),
-            Action::Doctor { json: false }
+            Action::Doctor { json: false, verbose: false }
         );
         assert_eq!(
             parse_words(&["doctor", "--json"]).unwrap(),
-            Action::Doctor { json: true }
+            Action::Doctor { json: true, verbose: false }
         );
         assert!(parse_words(&["doctor", "unexpected"]).is_err());
         assert!(parse_words(&["doctor", "--bad"])
             .unwrap_err()
             .contains("for doctor"));
+        assert_eq!(
+            parse_words(&["doctor", "--verbose"]).unwrap(),
+            Action::Doctor { json: false, verbose: true }
+        );
+        assert!(parse_words(&["doctor", "--verbose", "--json"]).is_err());
     }
 
     #[test]
@@ -340,7 +507,31 @@ mod tests {
 
     #[test]
     fn defaults_to_help() {
-        assert_eq!(parse_words(&[]).unwrap(), Action::Help);
+        assert_eq!(parse_words(&[]).unwrap(), Action::Help(None));
+        assert_eq!(parse_words(&["--help"]).unwrap(), Action::Help(None));
+        assert_eq!(
+            parse_words(&["help", "run"]).unwrap(),
+            Action::Help(Some("run".to_string()))
+        );
+        assert_eq!(
+            parse_words(&["route", "--help"]).unwrap(),
+            Action::Help(Some("route".to_string()))
+        );
+        assert_eq!(
+            parse_words(&["heldout", "list", "--help"]).unwrap(),
+            Action::Help(Some("heldout".to_string()))
+        );
+        assert_eq!(
+            parse_words(&["quickstart"]).unwrap(),
+            Action::Quickstart
+        );
+        assert!(parse_words(&["help", "unknown"]).is_err());
+        assert!(parse_words(&["help", "run", "extra"]).is_err());
+        assert!(parse_words(&["quickstart", "extra"]).is_err());
+        let Action::Run(options) = parse_words(&["run", "--", "--help"]).unwrap() else {
+            panic!("expected literal positional prompt");
+        };
+        assert_eq!(options.prompt, "--help");
     }
 
     #[test]
