@@ -9,10 +9,12 @@ CI artifacts may be used to verify the candidate before a release is authorized.
 The local UX/DX checks found and corrected a global-help synopsis omission for
 `doctor --verbose`; regression coverage now checks global help and invalid
 UTF-8 prompt sources. Local formatting, Clippy, tests, release build, and
-release-script checks pass on the updated checkout. The successful CI run on
-the previous upstream commit is recorded in the
+release-script checks pass on the updated checkout. [CI run 46174454424](https://github.com/MrPunyapal/preagent/actions/runs/46174454424)
+passed Rust 1.74 and Windows, Linux, and macOS on commit `68e6ac1`. The
+Windows archive checksum and corrected standalone executable are verified in
+the
 [Windows validation report](windows-validation.md#uxdx-and-current-runtime-revalidation-2026-11-28);
-CI must pass on the follow-up commit before release authorization.
+this result is not release authorization.
 
 The installed Ollama 0.40.16 tags endpoint responded, but local generation
 timed out both through Ollama directly and through Preagent's optional SLM

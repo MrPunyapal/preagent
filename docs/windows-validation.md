@@ -6,16 +6,14 @@ was created.
 
 ## UX/DX and current-runtime revalidation (2026-11-28)
 
-The local checkout was clean at `3f7f377` before this follow-up. The latest
-successful pre-fix [CI run 46132198646](https://github.com/MrPunyapal/preagent/actions/runs/46132198646)
-passed Rust 1.74 and Windows, Linux, and macOS jobs on that commit. Its Windows
+The local checkout was clean at `3f7f377` before this follow-up. After the
+global-help correction and regression tests, [CI run 46174454424](https://github.com/MrPunyapal/preagent/actions/runs/46174454424)
+passed Rust 1.74 and Windows, Linux, and macOS jobs on `68e6ac1`. Its Windows
 archive contained only `preagent.exe`; SHA-256
-`2677b00a036aff8190858e9548ca99d504b48dd185e9e741c6a8caffb1d6d410` matched
-the sidecar. The extracted 568,320-byte binary reported `preagent 0.1.0` and
-passed help and JSON doctor checks from a path containing spaces and Unicode.
-That artifact predates the small global-help correction in this follow-up;
-the corrected source must pass CI before the release candidate is considered
-fully verified.
+`d2d50f1a14f819427a00746e7c0a2d2f9b889a4618b431b370b1d0d59d2f0258` matched
+the sidecar. The extracted 568,320-byte binary reported `preagent 0.1.0`,
+included the corrected `doctor [--json|--verbose]` synopsis, and passed a JSON
+doctor check from a path containing spaces and Unicode.
 
 The updated checkout passed `cargo fmt --all --check`, Clippy with warnings
 denied, `cargo test --all-targets --locked` (57 unit and 15 integration tests),
