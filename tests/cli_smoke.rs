@@ -232,6 +232,25 @@ fn codex_none_effort_is_explicit_and_agent_specific() {
 }
 
 #[test]
+fn verbose_diagnostics_work_without_an_agent_or_model() {
+    let scratch = Scratch::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["doctor", "--verbose"])
+        .env("PATH", &scratch.0)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("No native coding agent was detected"));
+    assert!(text.contains("preagent quickstart"));
+    assert!(text.contains("Rules-based routing works without Ollama"));
+    assert!(text.contains("no executable is launched"));
+
+    let bad = preagent(&["doctor", "--json", "--verbose"]);
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
 fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
     let scratch = Scratch::new();
     let stub = scratch
@@ -416,6 +435,14 @@ fn absent_agents_and_invalid_slm_fail_usefully_without_network() {
         assert!(String::from_utf8(output.stdout)
             .unwrap()
             .contains("\"claude\":false"));
+        let hints = Command::new(env!("CARGO_BIN_EXE_preagent"))
+            .args(["doctor", "--verbose"])
+            .env("PATH", &scratch.0)
+            .output()
+            .unwrap();
+        assert!(hints.status.success());
+        let help = String::from_utf8(hints.stdout).unwrap();
+        assert!(help.contains("Claude Code found only as .cmd/.bat shims"));
     }
     let output = Command::new(env!("CARGO_BIN_EXE_preagent"))
         .args(["run", "--no-git", "--agent", "claude", "test"])

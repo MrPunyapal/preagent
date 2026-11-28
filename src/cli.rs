@@ -258,7 +258,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     {
         return Ok(Action::Help(Some(command)));
     }
-    let args = arguments.into_iter();
+    let mut args = arguments.into_iter();
     if command == "heldout" {
         return crate::heldout::parse(args).map(Action::Heldout);
     }

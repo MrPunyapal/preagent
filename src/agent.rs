@@ -103,7 +103,7 @@ impl Invocation {
         #[cfg(windows)]
         let executable = crate::doctor::native_executable(self.executable).ok_or_else(|| {
             format!(
-                "failed to start {}: native .exe not found on PATH (.cmd/.bat shims are not launched)",
+                "failed to start {}: native .exe not found on PATH (.cmd/.bat shims are not launched); run 'preagent doctor --verbose' for guidance",
                 self.executable
             )
         })?;
@@ -119,7 +119,10 @@ impl Invocation {
                 } else {
                     ""
                 };
-                format!("failed to start {}: {error}{hint}", self.executable)
+                format!(
+                    "failed to start {}: {error}{hint}; run 'preagent doctor --verbose' for guidance",
+                    self.executable
+                )
             })?;
         Ok(agent_exit_code(status))
     }
