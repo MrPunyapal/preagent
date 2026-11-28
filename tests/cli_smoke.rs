@@ -139,6 +139,41 @@ fn prompt_file_preserves_multiline_bytes_and_keeps_stdin_available() {
 }
 
 #[test]
+fn invalid_utf8_prompt_sources_fail_cleanly() {
+    let scratch = Scratch::new();
+    let invalid = [b'f', 0xff, 0xfe];
+    let path = scratch.0.join("invalid.txt");
+    std::fs::write(&path, invalid).unwrap();
+
+    let from_file = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["route", "--prompt-file", "invalid.txt"])
+        .current_dir(&scratch.0)
+        .output()
+        .unwrap();
+    assert_eq!(from_file.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&from_file.stderr).contains("must be valid UTF-8"));
+    assert!(from_file.stdout.is_empty());
+
+    let mut from_stdin = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args(["route", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    from_stdin
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&invalid)
+        .unwrap();
+    let from_stdin = from_stdin.wait_with_output().unwrap();
+    assert_eq!(from_stdin.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&from_stdin.stderr).contains("must be valid UTF-8"));
+    assert!(from_stdin.stdout.is_empty());
+}
+
+#[test]
 fn run_dry_run_does_not_need_codex_installed() {
     let output = preagent(&[
         "run",
@@ -184,6 +219,9 @@ fn first_run_help_is_safe_and_command_specific() {
     assert!(String::from_utf8(literal.stdout)
         .unwrap()
         .contains(r#""--help""#));
+
+    let global_help = String::from_utf8(preagent(&["--help"]).stdout).unwrap();
+    assert!(global_help.contains("preagent doctor [--json|--verbose]"));
 }
 
 #[test]

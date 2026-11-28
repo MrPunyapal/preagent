@@ -54,7 +54,7 @@ USAGE
                  [--local-provider ollama|lmstudio] [--model NAME]
                  [--effort LEVEL] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]
     preagent eval [--json]
-    preagent doctor [--json]
+    preagent doctor [--json|--verbose]
     preagent models [--json]
     preagent quickstart
     preagent help [command]

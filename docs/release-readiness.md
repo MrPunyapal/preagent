@@ -4,6 +4,26 @@
 checks passed on 2026-11-16 with the explicit local configuration below. Main
 CI artifacts may be used to verify the candidate before a release is authorized.
 
+## Follow-up validation (2026-11-28)
+
+The local UX/DX checks found and corrected a global-help synopsis omission for
+`doctor --verbose`; regression coverage now checks global help and invalid
+UTF-8 prompt sources. Local formatting, Clippy, tests, release build, and
+release-script checks pass on the updated checkout. The successful CI run on
+the previous upstream commit is recorded in the
+[Windows validation report](windows-validation.md#uxdx-and-current-runtime-revalidation-2026-11-28);
+CI must pass on the follow-up commit before release authorization.
+
+The installed Ollama 0.40.16 tags endpoint responded, but local generation
+timed out both through Ollama directly and through Preagent's optional SLM
+path. Preagent preserved its rules-based route. A read-only Codex `exec` was
+refused by Codex's existing project-trust check; that check was not bypassed.
+The last successful interactive Codex session remains the 2026-11-16 check
+with Ollama 0.32.5. Current Ollama SLM and interactive local-provider execution
+are therefore not reverified; they remain experimental and must not be
+described as a v0.1.0 performance benefit. The offline rules router and the
+other release checks remain independently validated.
+
 ## Core scope
 
 Version `0.1.0` is an offline-first routing and execution **preview**.

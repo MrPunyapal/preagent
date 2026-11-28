@@ -4,6 +4,58 @@ This report includes a 2026-11-16 release-candidate revalidation and the
 historical 2026-11-11/12 measurements below. No release tag or GitHub Release
 was created.
 
+## UX/DX and current-runtime revalidation (2026-11-28)
+
+The local checkout was clean at `3f7f377` before this follow-up. The latest
+successful pre-fix [CI run 46132198646](https://github.com/MrPunyapal/preagent/actions/runs/46132198646)
+passed Rust 1.74 and Windows, Linux, and macOS jobs on that commit. Its Windows
+archive contained only `preagent.exe`; SHA-256
+`2677b00a036aff8190858e9548ca99d504b48dd185e9e741c6a8caffb1d6d410` matched
+the sidecar. The extracted 568,320-byte binary reported `preagent 0.1.0` and
+passed help and JSON doctor checks from a path containing spaces and Unicode.
+That artifact predates the small global-help correction in this follow-up;
+the corrected source must pass CI before the release candidate is considered
+fully verified.
+
+The updated checkout passed `cargo fmt --all --check`, Clippy with warnings
+denied, `cargo test --all-targets --locked` (57 unit and 15 integration tests),
+the locked release build, and all four release-script tests. The tag check for
+`v0.1.0` also passed without creating a tag.
+
+The release binary built locally was exercised outside the repository from a
+directory containing spaces and `ü`. Version, default/global help, quickstart,
+scoped run help, doctor text/verbose/JSON, local models text/JSON, deterministic
+route text/JSON, dry-run execution, eval text/JSON, and held-out list/route JSON
+all returned successfully. The dry-run preserved a prompt-file prompt containing
+Unicode, quotes, newlines, and shell-looking text; no shell command ran. JSON
+output parsed successfully. Regression tests additionally verify invalid UTF-8
+stdin and prompt files fail with exit code 2, an actionable error, and no stdout.
+
+At check time the installed tools were Codex CLI 0.154.0, Ollama 0.40.16, and
+OpenCode v2.4.1. Claude Code is absent. OpenCode resolves to a PowerShell
+launcher rather than a native `.exe`, so Preagent correctly does not consider
+it launchable on Windows; neither Claude nor OpenCode was run. Ollama listed
+`qwen2.5-coder:0.5b`, `qwen2.5-coder:1.5b`, and `qwen2.5-coder:3b`. No model
+was installed, downloaded, or removed during this validation.
+
+The Ollama tags endpoint and `preagent models --json` responded. However,
+generation for the already installed `qwen2.5-coder:1.5b` timed out in a direct
+loopback Ollama API request after 35 seconds. Preagent's SLM request reached
+its configured timeout and returned the unchanged rules-based decision with
+`SLM status: unavailable`. Ollama reported no active model runner afterward;
+free physical RAM was 2.15 GiB at the time. This confirms rules fallback, but
+does not validate current SLM quality or latency. A read-only native Codex
+`exec` attempt in the disposable directory was refused by Codex's existing
+project-trust check. The trust check was not bypassed and no permission or
+credential setting was changed. Therefore the successful interactive Codex
+session below remains historical evidence from 2026-11-16 with Ollama 0.32.5;
+interactive Codex behavior with the current Ollama runtime is unverified.
+
+The current Codex/Ollama timeout was reproduced directly against Ollama, so it
+does not identify a Preagent routing defect. Keep Ollama inference described
+as experimental and opt-in; do not infer coding-task improvements from the
+rules fallback or prior three-prompt samples.
+
 ## Release candidate validation (2026-11-16)
 
 ### Successful interactive follow-up
