@@ -245,7 +245,7 @@ fn verbose_diagnostics_work_without_an_agent_or_model() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("No native coding agent was detected"));
     assert!(text.contains("preagent quickstart"));
-    assert!(text.contains("Rules-based routing works without Ollama"));
+    assert!(text.contains("Ollama loopback:"));
     assert!(text.contains("no executable is launched"));
 
     let bad = preagent(&["doctor", "--json", "--verbose"]);

@@ -17,6 +17,33 @@ Optional local Ollama classification is experimental and advisory.
 - Native Codex approvals, authentication, and sandbox configuration stay in control.
 - Optional local inference remains opt-in; rules work without a model.
 
+## First run
+
+Preagent is a **CLI**, not a hosted service. No model, provider key or
+network access is needed for its default deterministic router.
+
+```console
+preagent quickstart
+preagent doctor --verbose
+preagent route "Fix the failing login test"
+preagent run --dry-run "Fix the failing login test"
+```
+
+These commands do not launch an AI coding agent, and `route` contacts no
+provider unless you explicitly opt into `--slm`. Use `preagent help run` or
+`preagent run --help` for focused usage. A real `preagent run` **does**
+launch the chosen coding agent, which might use paid services depending on
+its own configuration.
+
+**Install without Rust:** download the matching binary and checksum from
+a successful [main CI run](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml).
+Each development artifact ZIP contains a versioned `.tar.gz`, its matching
+`.sha256` checksum and a standalone executable. Verify the checksum,
+extract the executable, and use it from a directory on PATH. No installer,
+automatic download or global configuration is required. See the
+[platform-by-platform getting-started guide](docs/getting-started.md).
+CI artifacts are development builds, not GitHub Releases.
+
 ## Build
 
 Install Rust 1.74+ and Cargo. Build and test with:
@@ -139,10 +166,17 @@ output as a verified measure of model capability.
 
 ## Offline diagnostics
 
-Run cargo run -- doctor to check which CLIs are available on PATH, whether
-Git is installed, and whether Ollama responds on the loopback interface.
-The command never contacts cloud services or reveals credentials. It does
-not authenticate with or execute any of the detected coding agents.
+Run `preagent doctor` for local availability, `preagent doctor --verbose`
+for actionable next steps, or `preagent doctor --json` for stable machine-readable
+fields. Detection inspects executable files on PATH (on Windows, `.exe` only)
+and a local Ollama TCP port. It does **not** launch agents, check credentials,
+download models, or contact cloud services. Missing Ollama does not prevent
+rules-only routing.
+
+If an agent is missing, install its *native executable* and ensure it is on
+PATH. On Windows, `.cmd`/`.bat` and PowerShell shims alone are insufficient
+by design. `preagent run --dry-run` works even without an agent. For native
+agent/model errors, consult that agent's help or runtime documentation.
 
 ## Separate held-out evaluation pilot
 

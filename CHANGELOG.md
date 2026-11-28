@@ -19,6 +19,10 @@ unpublished v0.1.0 release candidate; no GitHub release exists yet.
   local UTF-8 prompt file. File input leaves interactive stdin available.
 - `doctor`, JSON output for machine-readable inspection, and a routing
   regression smoke corpus.
+- Safe `quickstart`, command-specific `help`/`--help`, verbose diagnostics,
+  Windows shim-only guidance, and actionable launch errors.
+- Platform-specific CI artifact installation, checksum verification and
+  troubleshooting instructions without an installer or model downloads.
 - Separate pinned regression-control tooling for coding-task evaluations.
   The v2 candidate dataset is not frozen and has no model-performance scores.
 - Windows x64, Linux x64 and macOS ARM64 CI binary archives and SHA-256

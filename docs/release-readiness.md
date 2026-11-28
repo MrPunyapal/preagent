@@ -18,6 +18,14 @@ agreement with hand-authored labels does not establish coding-task success.
 
 ## Verified before tagging
 
+The UX/DX pass adds safe first-run and scoped help commands, detailed
+diagnostics, missing-launcher guidance, and an
+[installation/troubleshooting guide](getting-started.md). The final commit
+must pass cross-platform CI before release authorization. The real interactive
+Windows session reported below is **historical evidence from 2026-11-16**,
+not a newly repeated interactive session on the UX/DX commit.
+
+
 - [x] Apache-2.0 license, Rust package metadata, security/contribution docs.
 - [x] Pinned dependency-free core and offline routing without API keys.
 - [x] Integration tests for prompt boundaries, native launch argument
@@ -32,6 +40,8 @@ agreement with hand-authored labels does not establish coding-task success.
       Cargo.lock, plus missing or tampered archive checksums.
 - [x] Production-style release archive packaging exercised in regular
       Windows, Linux and macOS CI.
+- [ ] Recheck the Rust 1.74 and Windows/Linux/macOS CI jobs, including the new
+      UX/DX regression tests, on the exact final commit before tagging.
 
 ## Final candidate checks
 
