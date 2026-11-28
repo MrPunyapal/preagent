@@ -1,8 +1,12 @@
 # Windows validation
 
-This report includes a 2026-11-16 release-candidate revalidation and the
-historical 2026-11-11/12 measurements below. No release tag or GitHub Release
-was created.
+This report records historical local Windows validation, including the
+2026-11-16 interactive session. [v0.1.0 is published](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)
+from commit `9f96f7926cc7bffd0c0ffe18b31c6e9c7346e096`; [CI run 46183717838](https://github.com/MrPunyapal/preagent/actions/runs/46183717838)
+passed all four jobs. The public download attempt timed out, so a fresh
+public archive/checksum verification and Windows smoke test remain pending.
+See the [release record](release-readiness.md) for publication provenance.
+The results below apply only to their stated dates and builds.
 
 ## Local inference reliability follow-up (2026-11-29)
 
@@ -260,7 +264,7 @@ passed `--version`, `--help`, and `doctor --json` smoke tests.
 
 `node scripts/release-check.cjs tag v0.1.0` and all four
 `scripts/release-check.test.cjs` tests passed. The v0.1.0 version matches
-Cargo.toml and Cargo.lock. No Git tag or GitHub Release was created. The
+Cargo.toml and Cargo.lock. At that time, no Git tag or GitHub Release was created. The
 interactive and prompt-file checks left open by this pass are completed in the
 follow-up above. Claude Code and native OpenCode remain unavailable and
 unverified.

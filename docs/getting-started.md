@@ -7,48 +7,53 @@ a cloud account, paid service or local model depending on *its* configuration.
 
 ## 1. Download and verify the standalone executable
 
-Until v0.1.0 is published, open the [CI workflow](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml),
-select the latest **successful** run on `main`, and download the ZIP artifact
-for your platform:
+Open the [published v0.1.0 release](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)
+and download the archive for your platform **and** its matching `.sha256` sidecar.
 
-| Platform | CI artifact | Archive inside ZIP | Executable |
-| --- | --- | --- | --- |
-| Windows x64 | `preagent-Windows-X64` | `preagent-v0.1.0-Windows-X64.tar.gz` | `preagent.exe` |
-| Linux x64 | `preagent-Linux-X64` | `preagent-v0.1.0-Linux-X64.tar.gz` | `preagent` |
-| macOS ARM64 | `preagent-macOS-ARM64` | `preagent-v0.1.0-macOS-ARM64.tar.gz` | `preagent` |
+| Platform | Archive | Executable |
+| --- | --- | --- |
+| Windows x64 | `preagent-v0.1.0-Windows-X64.tar.gz` | `preagent.exe` |
+| Linux x64 | `preagent-v0.1.0-Linux-X64.tar.gz` | `preagent` |
+| macOS ARM64 | `preagent-v0.1.0-macOS-ARM64.tar.gz` | `preagent` |
 
-Extract the CI artifact ZIP first. Each archive has a matching `.sha256`
-sidecar file. Verify the checksum **before** extracting the versioned archive.
-These artifacts are development builds, not signed or notarized binaries.
+Save both files in a fresh directory. Verify the checksum **before** extracting
+or running the executable. Binaries are not code-signed or notarized. Windows
+ARM64, Linux ARM64 and Intel macOS do not have published native binaries.
 
-For **Linux**, run in the folder containing the ZIP's extracted files:
+For development builds only, select a successful [main CI run](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml)
+and download the matching platform artifact ZIP. Extract the ZIP first, then
+verify the archive and sidecar inside it using the same steps.
+
+For **Linux**, run in the folder containing the downloaded archive and checksum:
 
 ```sh
-sha256sum -c preagent-v0.1.0-Linux-X64.tar.gz.sha256
-tar -xzf preagent-v0.1.0-Linux-X64.tar.gz
-chmod +x preagent
-./preagent --version
-./preagent doctor
+sha256sum -c preagent-v0.1.0-Linux-X64.tar.gz.sha256 &&
+  tar -xzf preagent-v0.1.0-Linux-X64.tar.gz &&
+  chmod +x preagent &&
+  ./preagent --version &&
+  ./preagent doctor
 ```
 
 For **macOS ARM64**:
 
 ```sh
-shasum -a 256 -c preagent-v0.1.0-macOS-ARM64.tar.gz.sha256
-tar -xzf preagent-v0.1.0-macOS-ARM64.tar.gz
-chmod +x preagent
-./preagent --version
-./preagent doctor
+shasum -a 256 -c preagent-v0.1.0-macOS-ARM64.tar.gz.sha256 &&
+  tar -xzf preagent-v0.1.0-macOS-ARM64.tar.gz &&
+  chmod +x preagent &&
+  ./preagent --version &&
+  ./preagent doctor
 ```
 
 For **Windows PowerShell**:
 
 ```powershell
+$ErrorActionPreference = "Stop"
 $archive = "preagent-v0.1.0-Windows-X64.tar.gz"
 $expected = ((Get-Content -Raw "$archive.sha256") -split '\s+')[0]
 $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash
 if ($expected -ine $actual) { throw "SHA-256 checksum mismatch" }
 tar -xzf $archive
+if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed" }
 .\preagent.exe --version
 .\preagent.exe doctor
 ```
@@ -113,7 +118,7 @@ Both sources accept UTF-8 text up to 1 MiB. On Windows PowerShell, prefer
 `--prompt-file` for exact newline and Unicode preservation independent
 of shell pipeline encoding.
 
-## 4. Optional local Ollama
+## 4. Optional local Ollama (experimental)
 
 If you already installed and started Ollama, and already have a compatible
 model, you may explicitly opt into local model listing and classification:
@@ -148,7 +153,9 @@ For the **specific** tested Windows combination of Codex CLI 0.154.0,
 Ollama 0.32.5 and `qwen2.5-coder:1.5b`, successful interactive execution
 required explicitly adding `--effort none`. Default/low reasoning requests
 failed with a model compatibility error; the Codex/Ollama metadata warning
-remained. See [Windows validation](windows-validation.md).
+remained. This successful session was on 2026-11-16; later generation on
+Ollama 0.40.16 timed out during runner startup. Current interactive local
+execution remains unverified. See [Windows validation](windows-validation.md).
 
 ## Troubleshooting
 

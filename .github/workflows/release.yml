@@ -35,6 +35,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Verify release tag
+        shell: bash
         run: node scripts/release-check.cjs tag "$GITHUB_REF_NAME"
       - name: Formatting
         run: cargo fmt --all --check

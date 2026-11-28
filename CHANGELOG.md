@@ -1,10 +1,14 @@
 # Changelog
 
 Preagent follows semantic versioning for its command-line interface, with
-experimental features explicitly identified. This file describes the
-unpublished v0.1.0 release candidate; no GitHub release exists yet.
+experimental features explicitly identified.
 
-## 0.1.0 (release candidate, not yet published)
+## Unreleased
+
+- Post-release installation documentation and cross-platform release workflow maintenance.
+  The published v0.1.0 binaries and tag are unchanged.
+
+## [0.1.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0) (2026-11-28 UTC)
 
 ### Included
 
@@ -40,4 +44,4 @@ unpublished v0.1.0 release candidate; no GitHub release exists yet.
   platforms outside the three currently tested binary targets.
 
 Read [release readiness](docs/release-readiness.md) for known compatibility
-limits and required final checks before the first tag.
+limits, publication provenance and remaining verification checks.

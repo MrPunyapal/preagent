@@ -2,7 +2,7 @@
 
 An offline-first, open-source pre-agent for coding assistants.
 
-**Status: v0.1.0 release candidate (not yet published).** The CLI provides
+**[v0.1.0 is available](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0).** The CLI provides
 deterministic, explainable task classification and safe coding-agent execution
 pass-through. It is not yet an automatic model router or a bundled SLM.
 Optional local Ollama classification is experimental and advisory.
@@ -35,14 +35,18 @@ provider unless you explicitly opt into `--slm`. Use `preagent help run` or
 launch the chosen coding agent, which might use paid services depending on
 its own configuration.
 
-**Install without Rust:** download the matching binary and checksum from
-a successful [main CI run](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml).
-Each development artifact ZIP contains a versioned `.tar.gz`, its matching
-`.sha256` checksum and a standalone executable. Verify the checksum,
-extract the executable, and use it from a directory on PATH. No installer,
-automatic download or global configuration is required. See the
+**Install without Rust:** download the archive and matching SHA-256 checksum
+from [Preagent v0.1.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0).
+
+| Platform | Archive | SHA-256 |
+| --- | --- | --- |
+| Windows x64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Windows-X64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Windows-X64.tar.gz.sha256) |
+| Linux x64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Linux-X64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Linux-X64.tar.gz.sha256) |
+| macOS ARM64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-macOS-ARM64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-macOS-ARM64.tar.gz.sha256) |
+
+Verify the checksum before extracting or running the executable. No installer,
+Rust toolchain or global configuration is required. Follow the
 [platform-by-platform getting-started guide](docs/getting-started.md).
-CI artifacts are development builds, not GitHub Releases.
 
 ## Build
 
@@ -238,23 +242,18 @@ Apache License 2.0. See [LICENSE](LICENSE).
 
 ## CI binaries and releases
 
-A successful [main-branch CI run](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml)
-provides tested Windows x64, Linux x64 and macOS ARM64 binaries with a
-versioned `.tar.gz` archive and `.sha256` checksum file for each platform.
-These are development artifacts; no GitHub Release has been published yet.
+The [v0.1.0 release](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)
+contains the Windows x64, Linux x64 and macOS ARM64 archives and their
+SHA-256 sidecars from the [successful CI run for the released commit](https://github.com/MrPunyapal/preagent/actions/runs/46183717838).
+The binaries are not code-signed or notarized. Install native coding agents
+separately if you want to use `run`.
 
-After the first tagged release, the same archives will appear on the
-[GitHub Releases page](https://github.com/MrPunyapal/preagent/releases).
-Extract the archive for your platform and run `preagent --version`,
-`preagent doctor` and `preagent route "Fix README typo"`. On Windows use
-`preagent.exe`. Download a matching checksum and verify it with
-`sha256sum -c ARCHIVE.sha256` (Linux/Windows Git Bash) or
-`shasum -a 256 -c ARCHIVE.sha256` (macOS). Archives are not code-signed
-or notarized, and the native coding agent must be installed separately.
+For development builds, use a successful [main CI run](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml).
+CI artifact ZIPs contain the standalone executable, archive and checksum;
+they are not published releases.
 
-Only an explicitly pushed, version-matching `v*` tag can publish a release.
-The workflow tests the binary and validates all three complete platform
-archives and their checksums before publishing. It does not require a paid
-inference service. See the [0.1.0 release-readiness checklist](docs/release-readiness.md)
-and [changelog](CHANGELOG.md) for capabilities, known limitations and the
-remaining machine-specific checks.
+The tag-triggered release workflow is designed to validate version metadata,
+all three platform archives and checksums before publishing. The initial
+v0.1.0 release was published manually after a Windows workflow error, using
+the verified CI artifacts for its exact commit. See [release readiness](docs/release-readiness.md)
+and the [changelog](CHANGELOG.md) for provenance and limitations.

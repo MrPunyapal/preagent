@@ -1,8 +1,29 @@
-# v0.1.0 release-readiness checklist
+# v0.1.0 release and validation record
 
-**Status: release candidate, not published.** The Windows interactive-session
-checks passed on 2026-11-16 with the explicit local configuration below. Main
-CI artifacts may be used to verify the candidate before a release is authorized.
+**Status: [published](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)**
+(2026-11-28 UTC). The annotated tag points to commit
+`9f96f7926cc7bffd0c0ffe18b31c6e9c7346e096`.
+
+## Publication and post-release checks
+
+- [x] [CI run 46183717838](https://github.com/MrPunyapal/preagent/actions/runs/46183717838)
+      passed Windows, Linux, macOS and Rust 1.74 for the released commit.
+- [x] Three platform archives and three SHA-256 sidecars published manually
+      from that successful CI run. The publication handoff reports matching
+      GitHub SHA-256 digests for all six uploaded files.
+- [x] Confirmed the release and six assets exist, and the tag targets the released commit.
+- [ ] Fresh public-endpoint downloads and independent checksum verification:
+      the local download attempt timed out. Metadata alone does not verify
+      downloaded bytes.
+
+The [tag-triggered workflow](https://github.com/MrPunyapal/preagent/actions/runs/46184032552)
+failed in the Windows `Verify release tag` step because Bash-style
+`$GITHUB_REF_NAME` was evaluated by PowerShell. Linux and macOS release
+builds passed; the publish job was skipped. The release was then published
+manually, without moving the tag or replacing its CI-built binaries.
+Post-release maintenance explicitly selects Bash for that matrix step and
+adds a non-publishing check in regular CI. The corrected tagged publication
+workflow has not been rerun; no new tag is required for this maintenance.
 
 ## Local inference reliability follow-up (2026-11-29)
 
@@ -14,8 +35,8 @@ connection, timeout, HTTP status, and malformed-response errors. Rules-only
 routing remains available when local inference fails. Local validation and the
 runtime diagnosis are recorded in the
 [Windows validation report](windows-validation.md#local-inference-reliability-follow-up-2026-11-29).
-Verify the Windows, Linux, macOS, and Rust 1.74 jobs in the
-[CI run for the candidate commit](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml).
+The [released-commit CI run](https://github.com/MrPunyapal/preagent/actions/runs/46183717838)
+passed all four platform/MSRV jobs.
 The run links in the historical sections below apply to their stated commits.
 
 ## Follow-up validation (2026-11-28)
@@ -28,7 +49,7 @@ passed Rust 1.74 and Windows, Linux, and macOS on commit `68e6ac1`. The
 Windows archive checksum and corrected standalone executable are verified in
 the
 [Windows validation report](windows-validation.md#uxdx-and-current-runtime-revalidation-2026-11-28);
-this result is not release authorization.
+this result predates publication.
 
 The installed Ollama 0.40.16 tags endpoint responded, but local generation
 timed out both through Ollama directly and through Preagent's optional SLM
@@ -56,8 +77,7 @@ agreement with hand-authored labels does not establish coding-task success.
 
 The UX/DX pass adds safe first-run and scoped help commands, detailed
 diagnostics, missing-launcher guidance, and an
-[installation/troubleshooting guide](getting-started.md). The final commit
-must pass cross-platform CI before release authorization. The real interactive
+[installation/troubleshooting guide](getting-started.md). The released commit passed cross-platform CI. The real interactive
 Windows session reported below is **historical evidence from 2026-11-16**,
 not a newly repeated interactive session on the UX/DX commit.
 
@@ -77,11 +97,11 @@ not a newly repeated interactive session on the UX/DX commit.
       Windows, Linux and macOS CI.
 - [x] Rust 1.74 and Windows/Linux/macOS CI jobs, including UX/DX tests,
       passed on code/docs commit `13720dc` ([run 46132066849](https://github.com/MrPunyapal/preagent/actions/runs/46132066849)).
-      Reconfirm CI after this checklist-only commit before tagging.
+      The released-commit CI result is recorded above.
 
-## Final candidate checks
+## Historical candidate checks
 
-- [x] On the release candidate code, test a **real interactive Codex session**
+- [x] On the earlier candidate code (2026-11-16), test a **real interactive Codex session**
       using the installed Codex CLI and an explicitly approved available
       model/provider. No unexpected paid API charges.
 - [x] Verify `run --prompt-file` with an actual interactive coding agent,
@@ -111,18 +131,18 @@ fallback model metadata. Other model/runtime combinations remain unverified.
 Claude Code and native OpenCode were unavailable; their launchers have only
 stub coverage on this machine. No model download or paid model was needed.
 
-The candidate's technical checks are complete once CI is green for the final
-commit. A release tag and GitHub Release still require separate authorization.
+Current interactive Ollama execution remains unverified, as documented above.
+The published rules-based preview does not depend on Ollama.
 
-## Release procedure after machine-specific checks
+## Procedure for future releases (not v0.1.0)
 
 1. Confirm clean main and a green CI run on the exact commit.
 2. Verify `cargo fmt --all --check`, `cargo clippy --all-targets -- -D
    warnings`, `cargo test --all-targets --locked`, and native smoke tests.
-3. Check `node scripts/release-check.cjs tag v0.1.0`. Version must match
-   Cargo.toml and Cargo.lock.
-4. Review this checklist and release notes. Deliberately push an annotated
-   `v0.1.0` tag **only once**. No branch or pull request is needed.
+3. Check `node scripts/release-check.cjs tag vVERSION` using the intended
+   future version. Version must match Cargo.toml and Cargo.lock.
+4. Review the checklist and release notes. Only after explicit authorization,
+   push a new, version-matching annotated tag. Never move or recreate v0.1.0.
 5. The tagged Release workflow repeats format/lint/tests, native binary
    smoke tests and archive packaging on Windows, Linux and macOS. Its publish
    job checks exactly three archives and matching SHA-256 checksums before
