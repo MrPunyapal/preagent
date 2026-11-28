@@ -212,7 +212,7 @@ pub fn help(topic: Option<&str>) -> &'static str {
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     let mut args = args.into_iter();
     let Some(command) = args.next() else {
-        return Ok(Action::Help);
+        return Ok(Action::Help(None));
     };
     match command.as_str() {
         "-h" | "--help" => return Ok(Action::Help(None)),
@@ -449,11 +449,17 @@ mod tests {
     fn doctor_accepts_json_without_prompt() {
         assert_eq!(
             parse_words(&["doctor"]).unwrap(),
-            Action::Doctor { json: false, verbose: false }
+            Action::Doctor {
+                json: false,
+                verbose: false
+            }
         );
         assert_eq!(
             parse_words(&["doctor", "--json"]).unwrap(),
-            Action::Doctor { json: true, verbose: false }
+            Action::Doctor {
+                json: true,
+                verbose: false
+            }
         );
         assert!(parse_words(&["doctor", "unexpected"]).is_err());
         assert!(parse_words(&["doctor", "--bad"])
@@ -461,7 +467,10 @@ mod tests {
             .contains("for doctor"));
         assert_eq!(
             parse_words(&["doctor", "--verbose"]).unwrap(),
-            Action::Doctor { json: false, verbose: true }
+            Action::Doctor {
+                json: false,
+                verbose: true
+            }
         );
         assert!(parse_words(&["doctor", "--verbose", "--json"]).is_err());
     }
@@ -521,10 +530,7 @@ mod tests {
             parse_words(&["heldout", "list", "--help"]).unwrap(),
             Action::Help(Some("heldout".to_string()))
         );
-        assert_eq!(
-            parse_words(&["quickstart"]).unwrap(),
-            Action::Quickstart
-        );
+        assert_eq!(parse_words(&["quickstart"]).unwrap(), Action::Quickstart);
         assert!(parse_words(&["help", "unknown"]).is_err());
         assert!(parse_words(&["help", "run", "extra"]).is_err());
         assert!(parse_words(&["quickstart", "extra"]).is_err());

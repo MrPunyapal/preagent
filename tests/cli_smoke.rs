@@ -181,7 +181,9 @@ fn first_run_help_is_safe_and_command_specific() {
 
     let literal = preagent(&["run", "--dry-run", "--no-git", "--", "--help"]);
     assert!(literal.status.success());
-    assert!(String::from_utf8(literal.stdout).unwrap().contains(r#""--help""#));
+    assert!(String::from_utf8(literal.stdout)
+        .unwrap()
+        .contains(r#""--help""#));
 }
 
 #[test]
