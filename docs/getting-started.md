@@ -1,0 +1,150 @@
+# Get started with Preagent v0.1.0
+
+Preagent is a free, offline-first CLI. Its default rules-based classifier
+needs no model, account, paid API, background service or telemetry.
+**The `run` command launches an external coding agent**; that agent may use
+a cloud account, paid service or local model depending on *its* configuration.
+
+## 1. Download and verify the standalone executable
+
+Until v0.1.0 is published, open the [CI workflow](https://github.com/MrPunyapal/preagent/actions/workflows/ci.yml),
+select the latest **successful** run on `main`, and download the ZIP artifact
+for your platform:
+
+| Platform | CI artifact | Archive inside ZIP | Executable |
+| --- | --- | --- | --- |
+| Windows x64 | `preagent-Windows-X64` | `preagent-v0.1.0-Windows-X64.tar.gz` | `preagent.exe` |
+| Linux x64 | `preagent-Linux-X64` | `preagent-v0.1.0-Linux-X64.tar.gz` | `preagent` |
+| macOS ARM64 | `preagent-macOS-ARM64` | `preagent-v0.1.0-macOS-ARM64.tar.gz` | `preagent` |
+
+Extract the CI artifact ZIP first. Each archive has a matching `.sha256`
+sidecar file. Verify the checksum **before** extracting the versioned archive.
+These artifacts are development builds, not signed or notarized binaries.
+
+For **Linux**, run in the folder containing the ZIP's extracted files:
+
+```sh
+sha256sum -c preagent-v0.1.0-Linux-X64.tar.gz.sha256
+tar -xzf preagent-v0.1.0-Linux-X64.tar.gz
+chmod +x preagent
+./preagent --version
+./preagent doctor
+```
+
+For **macOS ARM64**:
+
+```sh
+shasum -a 256 -c preagent-v0.1.0-macOS-ARM64.tar.gz.sha256
+tar -xzf preagent-v0.1.0-macOS-ARM64.tar.gz
+chmod +x preagent
+./preagent --version
+./preagent doctor
+```
+
+For **Windows PowerShell**:
+
+```powershell
+$archive = "preagent-v0.1.0-Windows-X64.tar.gz"
+$expected = ((Get-Content -Raw "$archive.sha256") -split '\s+')[0]
+$actual = (Get-FileHash -Algorithm SHA256 $archive).Hash
+if ($expected -ine $actual) { throw "SHA-256 checksum mismatch" }
+tar -xzf $archive
+.\preagent.exe --version
+.\preagent.exe doctor
+```
+
+You can use the binary by its relative path without installing anything.
+To call `preagent` from any directory, manually put the verified executable
+in a directory on your **user** PATH; no administrator privileges or system
+installer are required.
+
+To build from source instead, use Rust 1.74+:
+
+```sh
+cargo build --release --locked
+cargo test --all-targets --locked
+```
+
+## 2. Learn the workflow safely
+
+```sh
+preagent quickstart
+preagent help route
+preagent help run
+preagent doctor --verbose
+preagent route "Fix the failing login test"
+preagent run --dry-run "Fix the failing login test"
+```
+
+None of these commands launch an AI coding agent. Without `--slm`, the
+`route` command does not request any model inference. `run --dry-run`
+prints the **full original prompt** as a quoted argument; do not publicly
+share dry-run output containing secrets or private prompts.
+
+## 3. Run a real coding agent
+
+Install and configure a supported coding agent separately. Codex is the
+default; only the user's explicit model and effort options are forwarded.
+
+```sh
+preagent run "Fix the failing login test"
+preagent run --agent claude "Refactor the request validator"
+preagent run --agent opencode "Add a regression test"
+```
+
+A real `run` starts that agent, whose own configuration controls billing,
+permissions, sandboxing and authentication. `doctor` checks PATH presence,
+not whether a native agent is functional or authorized.
+
+To preserve an exact Unicode, multiline or quoted prompt and **keep terminal
+stdin available** for an interactive session:
+
+```sh
+preagent run --prompt-file task.txt
+```
+
+For a piped prompt (stdin is consumed until EOF), use:
+
+```sh
+preagent route --stdin < task.txt
+```
+
+Both sources accept UTF-8 text up to 1 MiB. On Windows PowerShell, prefer
+`--prompt-file` for exact newline and Unicode preservation independent
+of shell pipeline encoding.
+
+## 4. Optional local Ollama
+
+If you already installed and started Ollama, and already have a compatible
+model, you may explicitly opt into local model listing and classification:
+
+```sh
+preagent models
+preagent route --slm YOUR_INSTALLED_MODEL "Investigate an issue"
+preagent run --dry-run --oss --local-provider ollama --model YOUR_INSTALLED_MODEL --prompt-file task.txt
+```
+
+After checking that your installed model is compatible with your chosen
+native coding agent, you can remove `--dry-run` to launch the agent.
+Preagent does not download models or silently choose a provider.
+
+For the **specific** tested Windows combination of Codex CLI 0.154.0,
+Ollama 0.32.5 and `qwen2.5-coder:1.5b`, successful interactive execution
+required explicitly adding `--effort none`. Default/low reasoning requests
+failed with a model compatibility error; the Codex/Ollama metadata warning
+remained. See [Windows validation](windows-validation.md).
+
+## Troubleshooting
+
+| Problem | Recommended action |
+| --- | --- |
+| Unknown command, option or effort | Run `preagent --help` or `preagent help run`. |
+| No coding agent detected | Run `preagent doctor --verbose`; install the native agent and check PATH. |
+| Windows native `.exe` missing | A `.cmd`, `.bat` or `.ps1` shim is not a safe substitute. |
+| Ollama loopback unavailable | Start your *existing* local Ollama server, or use the default rules-only router. |
+| Agent/model rejects a reasoning effort | Verify supported effort levels with the native agent; no override is applied by default. |
+| Prompt-file UTF-8 error | Save the file as UTF-8 and use `--prompt-file` instead of shell piping. |
+| Agent loses interactive input | Prefer `--prompt-file`, which does not consume terminal stdin. |
+
+No telemetry, paid APIs, model downloads, hidden prompt rewrites, or
+automatic provider/model selection are introduced by these instructions.
