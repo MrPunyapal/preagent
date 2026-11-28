@@ -25,7 +25,6 @@ must pass cross-platform CI before release authorization. The real interactive
 Windows session reported below is **historical evidence from 2026-11-16**,
 not a newly repeated interactive session on the UX/DX commit.
 
-
 - [x] Apache-2.0 license, Rust package metadata, security/contribution docs.
 - [x] Pinned dependency-free core and offline routing without API keys.
 - [x] Integration tests for prompt boundaries, native launch argument
@@ -40,8 +39,9 @@ not a newly repeated interactive session on the UX/DX commit.
       Cargo.lock, plus missing or tampered archive checksums.
 - [x] Production-style release archive packaging exercised in regular
       Windows, Linux and macOS CI.
-- [ ] Recheck the Rust 1.74 and Windows/Linux/macOS CI jobs, including the new
-      UX/DX regression tests, on the exact final commit before tagging.
+- [x] Rust 1.74 and Windows/Linux/macOS CI jobs, including UX/DX tests,
+      passed on code/docs commit `13720dc` ([run 46132066849](https://github.com/MrPunyapal/preagent/actions/runs/46132066849)).
+      Reconfirm CI after this checklist-only commit before tagging.
 
 ## Final candidate checks
 
