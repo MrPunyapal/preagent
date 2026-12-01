@@ -49,9 +49,12 @@ For **Windows PowerShell**:
 ```powershell
 $ErrorActionPreference = "Stop"
 $archive = "preagent-v0.1.0-Windows-X64.tar.gz"
-$expected = ((Get-Content -Raw "$archive.sha256") -split '\s+')[0]
-$actual = (Get-FileHash -Algorithm SHA256 $archive).Hash
-if ($expected -ine $actual) { throw "SHA-256 checksum mismatch" }
+$sidecar = (Get-Content -Raw -LiteralPath "$archive.sha256").TrimEnd()
+$expected = "^(?<hash>[a-f0-9]{64}) [ *]" + [regex]::Escape($archive) + "$"
+if ($sidecar -cnotmatch $expected) { throw "Invalid SHA-256 sidecar" }
+$hash = $Matches['hash']
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+if ($hash -ine $actual) { throw "SHA-256 checksum mismatch" }
 tar -xzf $archive
 if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed" }
 .\preagent.exe --version

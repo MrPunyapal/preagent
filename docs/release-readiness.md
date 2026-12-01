@@ -12,9 +12,11 @@
       from that successful CI run. The publication handoff reports matching
       GitHub SHA-256 digests for all six uploaded files.
 - [x] Confirmed the release and six assets exist, and the tag targets the released commit.
-- [ ] Fresh public-endpoint downloads and independent checksum verification:
-      the local download attempt timed out. Metadata alone does not verify
-      downloaded bytes.
+- [x] Fresh public downloads of all six files matched GitHub's sizes and
+      SHA-256 digests. All three archive sidecars and contents passed
+      verification. The extracted Windows executable passed first-run checks.
+      See [Windows validation](windows-validation.md#public-asset-verification-2026-11-30)
+      for the download-host timeout and retry details.
 
 The [tag-triggered workflow](https://github.com/MrPunyapal/preagent/actions/runs/46184032552)
 failed in the Windows `Verify release tag` step because Bash-style

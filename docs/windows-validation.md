@@ -3,10 +3,55 @@
 This report records historical local Windows validation, including the
 2026-11-16 interactive session. [v0.1.0 is published](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)
 from commit `9f96f7926cc7bffd0c0ffe18b31c6e9c7346e096`; [CI run 46183717838](https://github.com/MrPunyapal/preagent/actions/runs/46183717838)
-passed all four jobs. The public download attempt timed out, so a fresh
-public archive/checksum verification and Windows smoke test remain pending.
+passed all four jobs. Fresh public archive and checksum verification
+and the Windows smoke test passed after retrying the asset host.
 See the [release record](release-readiness.md) for publication provenance.
 The results below apply only to their stated dates and builds.
+
+## Post-release maintenance validation (2026-11-29)
+
+- Windows Git Bash ran the corrected matrix tag command as written. It
+  accepted `v0.1.0` and rejected an unset tag and the mismatched `v0.1.1`.
+  YAML parsing confirmed that the release workflow differed from the
+  published commit only in the explicit Bash selection.
+- All four release-script tests and the Cargo.toml/Cargo.lock version check
+  passed. The Windows packaging step verified the archive contents and
+  checksum in a scratch directory using the existing CI executable. The
+  asset gate also verified the three existing CI archives and their sidecars.
+- The PowerShell install commands accepted a valid Windows CI archive and
+  rejected a tampered copy before extraction.
+- All six public download URLs returned HTTP 302, then timed out connecting
+  to the asset host after about six seconds (`curl` exit 28, zero bytes).
+  GitHub's reported sizes and SHA-256 digests matched the three existing CI
+  archives and three sidecars. No fresh public file completed on that attempt.
+
+## Windows first-run check (2026-11-30)
+
+The public Windows archive and checksum sidecar both redirected with HTTP
+302, then timed out connecting to the asset host after five seconds with
+zero bytes downloaded. The same files from CI matched the published SHA-256
+digests and were used for the first-run check.
+
+Outside the repository, the documented PowerShell install commands verified
+the archive and extracted `preagent 0.1.0`. Doctor, quickstart, rules-only
+JSON routing, and the Codex dry run passed. Doctor reported that Ollama was
+unreachable. Rules-only routing still recommended `simple` for the README
+typo, and the dry run did not launch an agent.
+
+## Public asset verification (2026-11-30)
+
+A fresh retry used the original public download URLs with HTTPS verification
+enabled. One of the DNS-returned IPv4 addresses for the GitHub asset host
+timed out, while the other three successfully served the Windows checksum.
+Using one responsive address for that host within curl, all six assets
+downloaded into a fresh directory. Their byte counts and SHA-256 hashes
+matched GitHub metadata, and the release asset script verified every archive
+against its sidecar. Each archive contained only the expected executable.
+
+The extracted public Windows executable passed the documented PowerShell
+install steps, version, help, doctor JSON, quickstart, rules-only routing,
+and Codex dry run. Linux and macOS archive contents were inspected without
+running their executables on Windows.
 
 ## Local inference reliability follow-up (2026-11-29)
 
