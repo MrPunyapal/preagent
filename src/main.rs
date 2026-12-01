@@ -99,7 +99,15 @@ fn main() -> ExitCode {
                 if let Some(message) = fallback {
                     println!("Local SLM fallback: {message}");
                 }
-                println!("Recommended tier: {} (not applied)", recommended.as_str());
+                let recommendation_label = if decision.uncertain {
+                    "provisional, not applied"
+                } else {
+                    "not applied"
+                };
+                println!(
+                    "Recommended tier: {} ({recommendation_label})",
+                    recommended.as_str()
+                );
             }
             ExitCode::SUCCESS
         }

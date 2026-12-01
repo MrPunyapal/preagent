@@ -167,6 +167,19 @@ models before relying on them.
 The baseline reads the prompt and a bounded list of Git tracked changed-file
 names (no source-file contents). It reports intent, heuristic tier, suggested
 effort, and reasons. Suggested effort is never applied automatically.
+If the rules flag uncertainty, the text output puts a review notice before
+the provisional tier and effort. Check the task's scope and impact before
+choosing how much reasoning effort to use. JSON reports the flag as
+`uncertain`.
+For recognized symptoms in uncertain requests, the review notice suggests
+what to investigate. For example, if a job runs twice, check the trigger
+and whether the duplicate run repeats any side effects.
+Reports of unexpected duplicate runs or work that stops partway through
+can get a provisional standard tier for investigation. Recognized risk
+signals can still raise the tier.
+Explicit typo or spelling edits limited to database migration help text or
+documentation can stay simple. Requests to change or run a migration still
+receive the migration risk signal.
 Unrelated Git changes do not change route complexity. Pass --no-git to
 disable Git inspection.
 

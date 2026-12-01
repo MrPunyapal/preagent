@@ -17,6 +17,61 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
     })
 }
 
+/// Match only complete copy-edit requests so a second instruction still
+/// gets the normal migration risk signal.
+fn migration_copy_edit(prompt: &str) -> bool {
+    let prompt = prompt.trim();
+    let prompt = prompt.strip_suffix('.').unwrap_or(prompt);
+    let Some((action, target)) = prompt.split_once(" in ") else {
+        return false;
+    };
+    matches!(
+        action,
+        "fix a typo" | "fix typo" | "correct a typo" | "correct a spelling mistake"
+    ) && matches!(
+        target,
+        "the help text for database migrations"
+            | "the documentation for database migrations"
+            | "the database migration help text"
+            | "the database migration documentation"
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Symptom {
+    DuplicateRun,
+    IncompleteWork,
+}
+
+impl Symptom {
+    fn review_hint(self) -> &'static str {
+        match self {
+            Self::DuplicateRun => "Before choosing effort: note when the duplicate runs occur, what triggers them, and whether they repeat any side effects.\n",
+            Self::IncompleteWork => "Before choosing effort: capture the last completed step, what was saved, and what happens if you retry.\n",
+        }
+    }
+}
+
+fn recognize_symptom(has: impl Fn(&[&str]) -> bool) -> Option<Symptom> {
+    if has(&[
+        "runs twice",
+        "ran twice",
+        "runs more than once",
+        "duplicate runs",
+    ]) {
+        Some(Symptom::DuplicateRun)
+    } else if has(&[
+        "stop halfway",
+        "stops halfway",
+        "stopped halfway",
+        "never finishes",
+    ]) {
+        Some(Symptom::IncompleteWork)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Documentation,
@@ -78,6 +133,7 @@ pub struct Decision {
     pub changed_files: usize,
     pub reasons: Vec<&'static str>,
     pub uncertain: bool,
+    investigation_hint: &'static str,
 }
 
 pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
@@ -109,17 +165,19 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         "csrf",
         "ssrf",
     ]);
-    let architecture = has(&[
-        "architecture",
-        "architectural",
-        "redesign",
-        "distributed",
-        "microservice",
-        "microservices",
-        "migration",
-        "migrations",
-        "migrate",
-    ]);
+    let migration_text_only = migration_copy_edit(&p);
+    let architecture = !migration_text_only
+        && has(&[
+            "architecture",
+            "architectural",
+            "redesign",
+            "distributed",
+            "microservice",
+            "microservices",
+            "migration",
+            "migrations",
+            "migrate",
+        ]);
     let debugging = has(&[
         "fix",
         "bug",
@@ -152,6 +210,39 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         "whitespace",
     ]);
     let tests = has(&["test", "tests", "testing", "coverage", "spec", "specs"]);
+    let investigating = has(&[
+        "find out why",
+        "track down the cause",
+        "investigate the cause",
+    ]);
+    let unexpected = has(&["sometimes", "occasionally", "unexpectedly", "randomly"]);
+    let technical_constraints = has(&[
+        "race condition",
+        "deadlock",
+        "concurrency",
+        "distributed",
+        "intermittent",
+        "performance regression",
+    ]);
+    let symptom_to_investigate = if (debugging || investigating || unexpected)
+        && !docs
+        && !tests
+        && !feature
+        && !refactoring
+        && !technical_constraints
+        && !architecture
+        && !security
+        && !has(&[
+            "by design",
+            "as intended",
+            "expected to run twice",
+            "should run twice",
+            "must run twice",
+        ]) {
+        recognize_symptom(has)
+    } else {
+        None
+    };
     let trivial = docs
         && has(&["typo", "spelling", "whitespace", "readme"])
         && !security
@@ -165,7 +256,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         Intent::Architecture
     } else if trivial {
         Intent::Documentation
-    } else if debugging {
+    } else if debugging || symptom_to_investigate.is_some() {
         Intent::Debugging
     } else if refactoring {
         Intent::Refactoring
@@ -182,6 +273,9 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
     let mut score: u8 = 0;
     let mut reasons = Vec::new();
 
+    if migration_text_only {
+        reasons.push("copy edit limited to migration help or documentation");
+    }
     if (debugging || refactoring || feature || tests) && !trivial {
         score += 2;
         reasons.push("implementation or verification requested");
@@ -197,14 +291,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         score += 3;
         reasons.push("broad scope");
     }
-    if has(&[
-        "race condition",
-        "deadlock",
-        "concurrency",
-        "distributed",
-        "intermittent",
-        "performance regression",
-    ]) {
+    if technical_constraints {
         score += 3;
         reasons.push("difficult technical constraints");
     }
@@ -252,6 +339,12 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         reasons.push("sensitive changed paths referenced");
     }
 
+    // An unresolved symptom needs investigation, but does not establish a
+    // cause or add risk on top of a tier the other signals already imply.
+    if symptom_to_investigate.is_some() {
+        score = score.max(2);
+        reasons.push("reported symptom needs investigation");
+    }
     score = score.min(10);
     let tier = if security || architecture || sensitive_changed || has(&["data loss"]) || score >= 5
     {
@@ -261,7 +354,9 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
     } else {
         Tier::Simple
     };
-    let uncertain = p.split_whitespace().count() < 4 || intent == Intent::General;
+    let uncertain = p.split_whitespace().count() < 4
+        || intent == Intent::General
+        || symptom_to_investigate.is_some();
 
     if reasons.is_empty() {
         reasons.push("no complexity signals detected");
@@ -274,13 +369,30 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         changed_files: context.changed_paths.len(),
         reasons,
         uncertain,
+        investigation_hint: match symptom_to_investigate {
+            Some(symptom) => symptom.review_hint(),
+            None if uncertain && investigating => {
+                "Before choosing effort: capture a failing example, the expected behavior, and who or what is affected.\n"
+            }
+            None => "",
+        },
     }
 }
 
 impl Decision {
     pub fn to_text(&self) -> String {
+        let (review, tier_label, effort_label) = if self.uncertain {
+            (
+                "Review recommended: the rules found limited signals. Check scope and impact before choosing effort.\n",
+                "provisional",
+                "provisional, not applied",
+            )
+        } else {
+            ("", "advisory", "not applied")
+        };
         format!(
-            "Intent: {}\nTier: {} (advisory)\nSuggested effort: {} (not applied)\nHeuristic score: {}/10\nGit repo detected: {}\nTracked changed files: {}\nNeeds review: {}\nReasons: {}\nModel: agent default (not automatically overridden)",
+            "{review}{}Intent: {}\nTier: {} ({tier_label})\nSuggested effort: {} ({effort_label})\nHeuristic score: {}/10\nGit repo detected: {}\nTracked changed files: {}\nNeeds review: {}\nReasons: {}\nModel: agent default (not automatically overridden)",
+            self.investigation_hint,
             self.intent.as_str(),
             self.tier.as_str(),
             self.tier.suggested_effort(),
@@ -402,6 +514,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_migration_copy_edits_stay_simple() {
+        for prompt in [
+            "Correct a spelling mistake in the help text for database migrations.",
+            "Fix a typo in the database migration documentation",
+            "  Fix typo in the database migration help text.  ",
+            "Correct a typo in the documentation for database migrations.",
+        ] {
+            let decision = route(prompt);
+            assert_eq!(decision.tier, Tier::Simple, "{prompt}");
+            assert_eq!(decision.intent, Intent::Documentation, "{prompt}");
+            assert_eq!(
+                decision.reasons,
+                ["copy edit limited to migration help or documentation"],
+                "{prompt}"
+            );
+        }
+    }
+
+    #[test]
+    fn migration_copy_edit_exception_keeps_work_and_mixed_requests_complex() {
+        for prompt in [
+            "Fix a typo in the database migration script.",
+            "Rewrite the documentation for database migrations.",
+            "Fix a typo in the database migration documentation and change the rollback.",
+            "Fix a typo in the database migration documentation. Run the migration.",
+            "Fix a typo in the database migration documentation\nThen run the migration.",
+            "Run the migration, then fix a typo in the database migration documentation.",
+        ] {
+            let decision = route(prompt);
+            assert_eq!(decision.tier, Tier::Complex, "{prompt}");
+            assert!(
+                decision.reasons.contains(&"architecture or migration"),
+                "{prompt}"
+            );
+        }
+    }
+
+    #[test]
     fn sensitive_paths_at_repository_root_are_recognized() {
         for path in [
             "auth/login.rs",
@@ -453,6 +603,41 @@ mod tests {
     #[test]
     fn short_prompts_are_uncertain() {
         assert!(route("fix this").uncertain);
+    }
+
+    #[test]
+    fn unresolved_symptoms_get_a_standard_floor_without_guessing_the_cause() {
+        for prompt in [
+            "The nightly job occasionally runs twice.",
+            "The worker ran twice unexpectedly; it should run once.",
+            "Our exports sometimes stop halfway. Track down the cause.",
+        ] {
+            let decision = route(prompt);
+            assert_eq!(decision.intent, Intent::Debugging, "{prompt}");
+            assert_eq!(decision.tier, Tier::Standard, "{prompt}");
+            assert!(decision.uncertain, "{prompt}");
+            assert_eq!(decision.reasons, ["reported symptom needs investigation"]);
+        }
+    }
+
+    #[test]
+    fn symptom_words_alone_do_not_change_intended_behavior_or_scope() {
+        for prompt in [
+            "The worker runs twice by design. Find out why.",
+            "Fix a typo in the README example that runs twice.",
+            "Add a test for a scheduled worker that runs twice.",
+        ] {
+            let decision = route(prompt);
+            assert!(
+                !decision
+                    .reasons
+                    .contains(&"reported symptom needs investigation"),
+                "{prompt}"
+            );
+        }
+        let known = route("Fix a race condition that runs the job twice.");
+        assert_eq!(known.tier, Tier::Complex);
+        assert!(!known.uncertain);
     }
 
     #[test]

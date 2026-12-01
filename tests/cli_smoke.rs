@@ -49,6 +49,86 @@ fn route_json_is_machine_readable_and_uses_no_model_override() {
 }
 
 #[test]
+fn uncertain_routes_show_review_before_provisional_effort() {
+    let prompt = "The nightly job occasionally runs twice. Find out why and make it safe to retry.";
+    let output = preagent(&["route", "--no-git", prompt]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("Review recommended:"));
+    assert!(text
+        .lines()
+        .nth(1)
+        .unwrap()
+        .contains("repeat any side effects"));
+    assert!(text.contains("Tier: standard (provisional)"));
+    assert!(text.contains("Suggested effort: medium (provisional, not applied)"));
+    assert!(text.contains("Recommended tier: standard (provisional, not applied)"));
+
+    let output = preagent(&["route", "--no-git", "--json", prompt]);
+    assert!(output.status.success());
+    let json = String::from_utf8(output.stdout).unwrap();
+    assert!(json.contains("\"uncertain\":true"));
+    assert!(json.contains("\"recommended_tier\":\"standard\""));
+    assert!(json.contains("\"suggested_effort\":\"medium\""));
+    assert!(json.contains("\"slm_status\":\"not_requested\""));
+    assert!(!json.contains("Before choosing effort"));
+
+    let output = preagent(&["run", "--no-git", "--dry-run", prompt]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("Review recommended:"));
+    assert!(text.contains("what triggers them"));
+    assert!(text.contains(&format!("Agent arguments: codex \"--\" {prompt:?}")));
+    assert!(text.contains("No agent was started"));
+
+    let output = preagent(&["route", "--no-git", "Add pagination to the users API"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("Review recommended:"));
+    assert!(!text.contains("Before choosing effort:"));
+    assert!(text.contains("Recommended tier: standard (not applied)"));
+}
+
+#[test]
+fn investigation_guidance_distinguishes_symptoms_from_known_risk() {
+    for (prompt, expected, tier) in [
+        (
+            "Our exports sometimes stop halfway. Track down the cause.",
+            "capture the last completed step",
+            "standard",
+        ),
+        (
+            "The displayed total is wrong. Find out why.",
+            "capture a failing example",
+            "simple",
+        ),
+    ] {
+        let output = preagent(&["route", "--no-git", prompt]);
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.lines().nth(1).unwrap().contains(expected));
+        assert!(text.contains(&format!("Tier: {tier} (provisional)")));
+    }
+
+    for (prompt, expected) in [
+        (
+            "Correct a spelling mistake in the help text for database migrations.",
+            "simple",
+        ),
+        (
+            "Fix a race condition that runs the nightly job twice. Make it safe to retry.",
+            "complex",
+        ),
+    ] {
+        let output = preagent(&["route", "--no-git", prompt]);
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&format!("Tier: {expected} (advisory)")));
+        assert!(!text.contains("Before choosing effort:"));
+    }
+}
+
+#[test]
 fn stdin_prompt_is_opt_in_preserves_exact_text_and_bounds_input() {
     let prompt = "  Fix \"登录\" 🦀\nsecond line & echo unsafe\n";
     let mut child = Command::new(env!("CARGO_BIN_EXE_preagent"))
