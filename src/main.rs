@@ -81,8 +81,12 @@ fn main() -> ExitCode {
                     .as_deref()
                     .map(slm::json_quote)
                     .unwrap_or_else(|| "null".to_string());
+                let investigation_hint = decision
+                    .investigation_hint
+                    .map(slm::json_quote)
+                    .unwrap_or_else(|| "null".to_string());
                 println!(
-                    "{prefix},\"slm_status\":\"{status}\",\"slm_tier\":{slm_tier},\"slm_error\":{slm_error},\"recommended_tier\":\"{}\"}}",
+                    "{prefix},\"slm_status\":\"{status}\",\"slm_tier\":{slm_tier},\"slm_error\":{slm_error},\"recommended_tier\":\"{}\",\"investigation_hint\":{investigation_hint}}}",
                     recommended.as_str()
                 );
             } else {
@@ -229,10 +233,14 @@ fn run(options: Options) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if decision.uncertain {
+        eprint!("{}", decision.review_guidance());
+    }
     eprintln!(
-        "preagent: {} task, {} tier (advisory); launching {} with unchanged prompt",
+        "preagent: {} task, {} tier ({}); launching {} with unchanged prompt",
         decision.intent.as_str(),
         decision.tier.as_str(),
+        decision.tier_label(),
         options.agent.as_str()
     );
     match invocation.execute() {

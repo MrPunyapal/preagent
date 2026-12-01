@@ -46,8 +46,8 @@ enum Symptom {
 impl Symptom {
     fn review_hint(self) -> &'static str {
         match self {
-            Self::DuplicateRun => "Before choosing effort: note when the duplicate runs occur, what triggers them, and whether they repeat any side effects.\n",
-            Self::IncompleteWork => "Before choosing effort: capture the last completed step, what was saved, and what happens if you retry.\n",
+            Self::DuplicateRun => "note when the duplicate runs occur, what triggers them, and whether they repeat any side effects.",
+            Self::IncompleteWork => "capture the last completed step, what was saved, and what happens if you retry.",
         }
     }
 }
@@ -133,7 +133,7 @@ pub struct Decision {
     pub changed_files: usize,
     pub reasons: Vec<&'static str>,
     pub uncertain: bool,
-    investigation_hint: &'static str,
+    pub investigation_hint: Option<&'static str>,
 }
 
 pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
@@ -370,29 +370,49 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         reasons,
         uncertain,
         investigation_hint: match symptom_to_investigate {
-            Some(symptom) => symptom.review_hint(),
-            None if uncertain && investigating => {
-                "Before choosing effort: capture a failing example, the expected behavior, and who or what is affected.\n"
-            }
-            None => "",
+            Some(symptom) => Some(symptom.review_hint()),
+            None if uncertain && investigating => Some(
+                "capture a failing example, the expected behavior, and who or what is affected.",
+            ),
+            None => None,
         },
     }
 }
 
 impl Decision {
-    pub fn to_text(&self) -> String {
-        let (review, tier_label, effort_label) = if self.uncertain {
-            (
-                "Review recommended: the rules found limited signals. Check scope and impact before choosing effort.\n",
-                "provisional",
-                "provisional, not applied",
-            )
+    pub fn review_guidance(&self) -> String {
+        if !self.uncertain {
+            return String::new();
+        }
+        let mut guidance =
+            "Review recommended: the rules found limited signals. Check scope and impact before choosing effort.\n"
+                .to_owned();
+        if let Some(hint) = self.investigation_hint {
+            guidance.push_str("Before choosing effort: ");
+            guidance.push_str(hint);
+            guidance.push('\n');
+        }
+        guidance
+    }
+
+    pub fn tier_label(&self) -> &'static str {
+        if self.uncertain {
+            "provisional"
         } else {
-            ("", "advisory", "not applied")
+            "advisory"
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        let review = self.review_guidance();
+        let tier_label = self.tier_label();
+        let effort_label = if self.uncertain {
+            "provisional, not applied"
+        } else {
+            "not applied"
         };
         format!(
-            "{review}{}Intent: {}\nTier: {} ({tier_label})\nSuggested effort: {} ({effort_label})\nHeuristic score: {}/10\nGit repo detected: {}\nTracked changed files: {}\nNeeds review: {}\nReasons: {}\nModel: agent default (not automatically overridden)",
-            self.investigation_hint,
+            "{review}Intent: {}\nTier: {} ({tier_label})\nSuggested effort: {} ({effort_label})\nHeuristic score: {}/10\nGit repo detected: {}\nTracked changed files: {}\nNeeds review: {}\nReasons: {}\nModel: agent default (not automatically overridden)",
             self.intent.as_str(),
             self.tier.as_str(),
             self.tier.suggested_effort(),

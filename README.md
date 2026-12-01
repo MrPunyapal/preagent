@@ -174,6 +174,9 @@ choosing how much reasoning effort to use. JSON reports the flag as
 For recognized symptoms in uncertain requests, the review notice suggests
 what to investigate. For example, if a job runs twice, check the trigger
 and whether the duplicate run repeats any side effects.
+The launch message prints the review notice and hint before starting an
+agent. `route --json` exposes the hint as `investigation_hint`, with
+`null` when there is no specific guidance.
 Reports of unexpected duplicate runs or work that stops partway through
 can get a provisional standard tier for investigation. Recognized risk
 signals can still raise the tier.

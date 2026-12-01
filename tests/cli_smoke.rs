@@ -46,6 +46,7 @@ fn route_json_is_machine_readable_and_uses_no_model_override() {
     assert!(stdout.starts_with('{'));
     assert!(stdout.contains("\"tier\":\"complex\""));
     assert!(stdout.contains("\"model_override\":null"));
+    assert!(stdout.contains("\"investigation_hint\":null"));
 }
 
 #[test]
@@ -71,6 +72,7 @@ fn uncertain_routes_show_review_before_provisional_effort() {
     assert!(json.contains("\"recommended_tier\":\"standard\""));
     assert!(json.contains("\"suggested_effort\":\"medium\""));
     assert!(json.contains("\"slm_status\":\"not_requested\""));
+    assert!(json.contains("\"investigation_hint\":\"note when the duplicate runs occur"));
     assert!(!json.contains("Before choosing effort"));
 
     let output = preagent(&["run", "--no-git", "--dry-run", prompt]);
@@ -409,10 +411,12 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
     let path = std::env::join_paths(paths).unwrap();
+    let uncertain = "The worker occasionally runs twice. Find out why.";
     let prompts = [
         "  Fix \"登录\" 🦀\r\nsecond line & echo unsafe | %PATH% !x! $(whoami) `x` \\",
         "--help",
         r#"fix the \"quoted\" path C:\folder with spaces\"#,
+        uncertain,
     ];
     for agent in ["codex", "claude", "opencode"] {
         for prompt in prompts {
@@ -461,9 +465,16 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
             assert_eq!(received, expected, "agent {agent}");
             assert!(stdout.contains(&format!("CWD {:?}", scratch.0.canonicalize().unwrap())));
             assert!(stdout.contains("STDIN \"hello stdin\\n\""));
-            assert!(String::from_utf8(output.stderr)
-                .unwrap()
-                .contains("STUB STDERR"));
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(stderr.contains("STUB STDERR"));
+            if prompt == uncertain {
+                assert!(stderr.starts_with("Review recommended:"));
+                assert!(stderr.contains("what triggers them"));
+                let launch = stderr
+                    .find("standard tier (provisional); launching")
+                    .unwrap();
+                assert!(launch < stderr.find("STUB STDERR").unwrap());
+            }
         }
     }
     #[cfg(windows)]
