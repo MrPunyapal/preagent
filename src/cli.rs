@@ -32,25 +32,49 @@ pub struct Options {
     pub slm_timeout_secs: Option<u64>,
     pub slm_always: bool,
     pub effort: Option<String>,
+    pub review: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SessionMode {
+    Picker,
+    Last,
+    Id(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Help(Option<String>),
     Quickstart,
+    Tui(Options),
+    Resume {
+        agent: Agent,
+        mode: SessionMode,
+        dry_run: bool,
+    },
     Version,
+    Mcp,
     Route(Options),
     Run(Options),
-    Eval { json: bool },
-    Doctor { json: bool, verbose: bool },
-    Models { json: bool },
+    Eval {
+        json: bool,
+    },
+    Doctor {
+        json: bool,
+        verbose: bool,
+    },
+    Models {
+        json: bool,
+    },
     Heldout(crate::heldout::Command),
 }
 
 pub const HELP: &str = "preagent - offline-first pre-agent for coding assistants
 
 USAGE
-    preagent route [--json] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
+    preagent
+    preagent mcp
+    preagent route [--json] [--review] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
                    [--slm-always] [--stdin|--prompt-file PATH] [<prompt>]
     preagent run [--agent codex|claude|opencode] [--dry-run] [--oss]
                  [--local-provider ollama|lmstudio] [--model NAME]
@@ -59,6 +83,8 @@ USAGE
     preagent doctor [--json|--verbose]
     preagent models [--json]
     preagent quickstart
+    preagent tui [--no-git] [--preset FILE]
+    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
     preagent help [command]
     preagent heldout list [--json]
     preagent heldout route [--json] [--slm INSTALLED_MODEL]
@@ -68,12 +94,16 @@ USAGE
     preagent --version
 
 COMMANDS
+    (no command)  Open the interactive task workspace when tui is enabled.
     route    Classify a prompt locally without calling an AI service.
     run      Start the selected coding agent with the ORIGINAL prompt.
+    resume   Open a native session picker or resume a saved session.
+    mcp      Serve local read-only routing and prompt review over stdio.
     eval     Score the built-in, labeled routing smoke corpus (no AI calls).
     doctor   Report installed agents and loopback Ollama availability.
     models   List models registered with local Ollama (no downloads).
     quickstart  Safe, dependency-free getting-started instructions.
+    tui      Interactive terminal workspace (enabled by default).
     help     Show help for a command (e.g. preagent help run).
     heldout  Frozen task evaluation without paid coding-agent runs.
 
@@ -88,6 +118,8 @@ OPTIONS
     --slm-always       Consult SLM even on unambiguous prompts.
     --no-git           Do not inspect local Git metadata.
     --dry-run          Preview native agent arguments without launching it.
+    --preset FILE      Explicit agent/model/effort profile (run or tui).
+    --review           Include optional deterministic prompt guidance (route).
     --agent NAME       Choose codex (default), claude or opencode.
     --oss              Request Codex's local open-model provider mode.
     --local-provider   Explicit provider: ollama or lmstudio (requires --oss).
@@ -97,7 +129,7 @@ OPTIONS
 
 Routing is advisory, not calibrated. Optional SLM inference needs a locally
 running Ollama and an installed model; no model is downloaded automatically.
-Automatic model choice and prompt improvements are future milestones.
+Automatic model choice and prompt rewriting remain out of scope.
 A Codex cloud model may incur provider charges. Use --oss with a verified
 local model and runtime for a fully local execution workflow.";
 
@@ -129,6 +161,7 @@ Run 'preagent help run' for flags or read docs/getting-started.md."#;
 
 pub const RUN_HELP: &str = r#"USAGE
     preagent run [--agent codex|claude|opencode] [--dry-run] [--no-git]
+                 [--preset FILE]
                  [--oss] [--local-provider ollama|lmstudio] [--model NAME]
                  [--effort LEVEL] [--stdin|--prompt-file PATH] [<prompt>]
 
@@ -143,12 +176,13 @@ NOTES
     --prompt-file preserves terminal stdin for the interactive agent.
     --stdin reads until EOF; prefer --prompt-file for interactive sessions.
     --effort is explicit only; none is Codex-only. No automatic model choice.
+    --preset FILE uses an explicit profile; cannot mix with agent settings.
     Cloud agents may use paid services; verify the provider yourself.
     Use -- before a positional prompt beginning with a hyphen.
     Run 'preagent quickstart' for first-time setup."#;
 
 pub const ROUTE_HELP: &str = r#"USAGE
-    preagent route [--json] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
+    preagent route [--json] [--review] [--no-git] [--slm MODEL] [--slm-timeout SECONDS]
                    [--slm-always]
                    [--stdin|--prompt-file PATH] [<prompt>]
 
@@ -203,6 +237,17 @@ pub const HELDOUT_HELP: &str = r#"USAGE
     Experimental pinned evaluation controls. See evals/heldout/README.md.
     The unfinished v2 candidate set is not a performance benchmark."#;
 
+pub const TUI_HELP: &str = r#"USAGE
+    preagent tui [--no-git] [--preset FILE]
+
+    Compose a task, inspect its routing, and preview the agent handoff.
+    Enter analyzes, F4 opens the task in VISUAL/EDITOR (or the system
+    terminal editor), Tab selects the agent, and F2 selects explicit effort.
+    F3 inserts a newline. F5 opens launch review; F6 confirms from that
+    screen, or Esc returns to the task. Editor commands run directly, not
+    through a shell.
+    Requires an interactive terminal and the tui feature (enabled by default)."#;
+
 pub fn help(topic: Option<&str>) -> &'static str {
     match topic {
         Some("run") => RUN_HELP,
@@ -212,6 +257,9 @@ pub fn help(topic: Option<&str>) -> &'static str {
         Some("eval") => EVAL_HELP,
         Some("heldout") => HELDOUT_HELP,
         Some("quickstart") => QUICKSTART,
+        Some("tui") => TUI_HELP,
+        Some("mcp") => "USAGE\n    preagent mcp\n\nRead-only stdio MCP server for use inside existing coding agents. No agent calls or files are accessed.",
+        Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
         _ => HELP,
     }
 }
@@ -232,12 +280,28 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
             if let Some(name) = topic.as_deref() {
                 if !matches!(
                     name,
-                    "run" | "route" | "doctor" | "models" | "eval" | "heldout" | "quickstart"
+                    "run"
+                        | "route"
+                        | "doctor"
+                        | "models"
+                        | "eval"
+                        | "heldout"
+                        | "quickstart"
+                        | "tui"
+                        | "resume"
+                        | "mcp"
                 ) {
                     return Err(format!("unknown help topic '{name}'"));
                 }
             }
             return Ok(Action::Help(topic));
+        }
+        "mcp" => {
+            return match (args.next().as_deref(), args.next()) {
+                (None, None) => Ok(Action::Mcp),
+                (Some("--help" | "-h"), None) => Ok(Action::Help(Some(command))),
+                _ => Err("usage: preagent mcp".into()),
+            };
         }
         "quickstart" => {
             let next = args.next();
@@ -248,6 +312,54 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 }
                 _ => Err("quickstart takes no arguments; run 'preagent quickstart'".to_string()),
             };
+        }
+        "tui" => {
+            let mut options = Options::default();
+            let mut preset = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--help" | "-h" => return Ok(Action::Help(Some(command))),
+                    "--no-git" => options.no_git = true,
+                    "--preset" if preset.is_none() => {
+                        preset = Some(next_value(&mut args, "--preset")?)
+                    }
+                    _ => return Err("usage: preagent tui [--no-git] [--preset FILE]".to_owned()),
+                }
+            }
+            if let Some(path) = preset {
+                crate::preset::apply(&mut options, &path)?;
+            }
+            return Ok(Action::Tui(options));
+        }
+        "resume" => {
+            let mut agent = Agent::Codex;
+            let mut mode = SessionMode::Picker;
+            let mut dry_run = false;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--help" | "-h" => return Ok(Action::Help(Some(command))),
+                    "--agent" => agent = match next_value(&mut args, "--agent")?.as_str() {
+                        "codex" => Agent::Codex,
+                        "claude" => Agent::Claude,
+                        _ => return Err("resume supports codex and claude".into()),
+                    },
+                    "--last" if mode == SessionMode::Picker => mode = SessionMode::Last,
+                    "--session" if mode == SessionMode::Picker => {
+                        let id = next_value(&mut args, "--session")?;
+                        if id.len() > 1024 || id.chars().any(char::is_control) {
+                            return Err("invalid session identifier".into());
+                        }
+                        mode = SessionMode::Id(id);
+                    }
+                    "--dry-run" => dry_run = true,
+                    _ => return Err("usage: preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]".into()),
+                }
+            }
+            return Ok(Action::Resume {
+                agent,
+                mode,
+                dry_run,
+            });
         }
         "route" | "run" | "eval" | "doctor" | "models" | "heldout" => {}
         _ => {
@@ -301,6 +413,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     let is_run = command == "run";
     let mut options = Options::default();
     let mut prompt_words = Vec::new();
+    let mut preset = None;
+    let mut explicit_agent_settings = false;
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "--help" | "-h" => return Ok(Action::Help(Some(command))),
@@ -330,8 +444,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
             }
             "--slm-always" if !is_run => options.slm_always = true,
             "--json" if !is_run => options.json = true,
+            "--review" if !is_run => options.review = true,
+            "--preset" if is_run && preset.is_none() => {
+                preset = Some(next_value(&mut args, "--preset")?)
+            }
             "--dry-run" if is_run => options.dry_run = true,
             "--agent" if is_run => {
+                explicit_agent_settings = true;
                 options.agent = match next_value(&mut args, "--agent")?.as_str() {
                     "codex" => Agent::Codex,
                     "claude" => Agent::Claude,
@@ -339,10 +458,20 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                     _ => return Err("--agent must be codex, claude or opencode".to_string()),
                 };
             }
-            "--oss" if is_run => options.oss = true,
-            "--model" if is_run => options.model = Some(next_value(&mut args, "--model")?),
-            "--effort" if is_run => options.effort = Some(next_value(&mut args, "--effort")?),
+            "--oss" if is_run => {
+                explicit_agent_settings = true;
+                options.oss = true;
+            }
+            "--model" if is_run => {
+                explicit_agent_settings = true;
+                options.model = Some(next_value(&mut args, "--model")?);
+            }
+            "--effort" if is_run => {
+                explicit_agent_settings = true;
+                options.effort = Some(next_value(&mut args, "--effort")?);
+            }
             "--local-provider" if is_run => {
+                explicit_agent_settings = true;
                 options.local_provider = Some(next_value(&mut args, "--local-provider")?);
             }
             _ if argument.starts_with('-') => {
@@ -363,6 +492,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         return Err("a non-empty prompt is required".to_string());
     }
     if is_run {
+        if let Some(path) = preset {
+            if explicit_agent_settings {
+                return Err(
+                    "--preset cannot be mixed with explicit agent, model, effort or provider flags"
+                        .into(),
+                );
+            }
+            crate::preset::apply(&mut options, &path)?;
+        }
         if options.agent != Agent::Codex && (options.oss || options.local_provider.is_some()) {
             return Err("--oss and --local-provider are Codex-only options".to_string());
         }

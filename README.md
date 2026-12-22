@@ -2,41 +2,60 @@
 
 An offline-first, open-source pre-agent for coding assistants.
 
-**[v0.1.0 is available](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0).** The CLI provides
+**[Download the latest published release](https://github.com/MrPunyapal/preagent/releases/latest).** The CLI provides
 deterministic, explainable task classification and safe coding-agent execution
 pass-through. It is not yet an automatic model router or a bundled SLM.
 Optional local Ollama classification is experimental and advisory.
+The v0.2.0 development build adds a read-only MCP tool that works inside your existing coding agent, plus an optional terminal workspace. The published v0.1.0 binary does not include these new features.
 
 ## Principles
 
 - Free and open source (Apache 2.0).
-- Zero runtime dependencies for the current baseline.
+- Use Preagent inside your existing agent via MCP, or as a standalone terminal workspace. A dependency-free CLI-only build remains available.
+- No model or API service is required for local task classification.
 - Local classification without API keys, network calls, or telemetry.
 - The developer's prompt is forwarded unchanged as a single process argument.
 - No unverified model IDs, automatic provider changes, or hidden prompt rewrites.
 - Native Codex approvals, authentication, and sandbox configuration stay in control.
 - Optional local inference remains opt-in; rules work without a model.
 
-## First run
+## Use inside your coding agent (v0.2.0)
 
-Preagent is a **CLI**, not a hosted service. No model, provider key or
-network access is needed for its default deterministic router.
+Connect the local read-only MCP server, without launching a separate coding session:
+
+```sh
+codex mcp add preagent -- preagent mcp
+claude mcp add --transport stdio preagent -- preagent mcp
+```
+
+Then ask: `Use Preagent to review this task before coding; conserve usage.`
+It provides risk-aware effort and prompt guidance, not automatic model changes or actual balance estimates. See [setup instructions for Codex, Claude Code and OpenCode](docs/inside-agents.md) and the optional [portable agent skill](skills/preagent/SKILL.md).
+
+## Standalone first run
+
+Preagent is a local terminal app, not a hosted service. Start it with
+`preagent` to open the workspace, or use a command such as `preagent route`.
+No model, provider key or network access is needed for deterministic routing.
 
 ```console
+preagent
 preagent quickstart
 preagent doctor --verbose
 preagent route "Fix the failing login test"
 preagent run --dry-run "Fix the failing login test"
 ```
 
-These commands do not launch an AI coding agent, and `route` contacts no
-provider unless you explicitly opt into `--slm`. Use `preagent help run` or
-`preagent run --help` for focused usage. A real `preagent run` **does**
-launch the chosen coding agent, which might use paid services depending on
-its own configuration.
+With the default TUI-enabled build, bare `preagent` opens the local task
+workspace and never launches an agent until you review and confirm a handoff.
+The other commands above do not launch an AI coding agent, and `route`
+contacts no provider unless you explicitly opt into `--slm`. Use
+`preagent --help` or `preagent help run` for command-line usage. A real
+`preagent run` **does** launch the chosen coding agent, which might use paid
+services depending on its own configuration.
 
-**Install without Rust:** download the archive and matching SHA-256 checksum
-from [Preagent v0.1.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0).
+**Install without Rust:** choose your platform archive and matching SHA-256 file
+from the [latest release](https://github.com/MrPunyapal/preagent/releases/latest).
+The historical v0.1.0 archive links below remain available; v0.1.0 does not include MCP or TUI.
 
 | Platform | Archive | SHA-256 |
 | --- | --- | --- |
@@ -50,12 +69,62 @@ Rust toolchain or global configuration is required. Follow the
 
 ## Build
 
+The default build opens the interactive terminal workspace when run without
+a command:
+
+```powershell
+cargo run --release --locked
+```
+
+Type or paste a task and press **Enter** to analyze it. **F4** opens it in
+the editor named by `VISUAL`, then `EDITOR`, or a terminal editor
+(`notepad.exe` on Windows and `vi` elsewhere). Preagent invokes the editor
+directly without a shell and uses a temporary task file that it removes
+when the editor closes. **Tab** switches agents, **F2** cycles the explicit
+effort override, and **F3** adds a line. **F5** opens the exact argument
+preview and **F6** confirms the handoff. The selected agent takes over the
+terminal and uses its own provider settings. Use **Esc** to return from the
+launch review or exit the workspace. Use **Page Up** and **Page Down** to
+inspect long results.
+
+The default build includes the terminal and MCP features. To build the minimal
+CLI-only binary, use `cargo build --release --locked --no-default-features`.
+To build only CLI + MCP, use `cargo build --release --locked --no-default-features --features mcp`.
+The `route`, `run`, `doctor`, and other command-line commands remain available
+in either build. The v0.1.0 downloadable binary is CLI-only.
+
 Install Rust 1.74+ and Cargo. Build and test with:
 
     cargo build --release
     cargo test --all-targets --locked
 
 ## Usage
+
+Resume a prior native session without changing its provider or reading transcripts:
+
+```sh
+preagent resume --dry-run
+preagent resume --last
+preagent resume --agent claude --session 'session name' --dry-run
+```
+
+Use an explicit local preset file, for example `conserve.preagent`:
+
+```ini
+agent=codex
+oss=true
+local_provider=ollama
+model=YOUR_INSTALLED_MODEL
+effort=none
+```
+
+```sh
+preagent run --preset conserve.preagent --dry-run "Fix the login test"
+preagent tui --preset conserve.preagent
+preagent route --review --json --no-git "Fix the login test"
+```
+
+Presets are never discovered automatically. All values are user-owned, unknown or duplicate keys fail, and preset flags cannot be mixed with explicit agent configuration. Prompt review is advisory and does not rewrite the task.
 
 Pipe a multiline prompt into the classifier or an installed agent without
 shell interpolation or changing its whitespace:

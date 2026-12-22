@@ -4,15 +4,27 @@ mod context;
 mod doctor;
 mod evaluation;
 mod heldout;
+#[cfg(feature = "mcp")]
+mod mcp;
+mod preset;
+mod prompt_review;
 mod router;
 mod slm;
+#[cfg(feature = "tui")]
+mod tui;
 
 use cli::{Action, Options};
 use std::io::Read;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let action = match cli::parse(std::env::args().skip(1)) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let parsed = if arguments.is_empty() && cfg!(feature = "tui") {
+        Ok(Action::Tui(Options::default()))
+    } else {
+        cli::parse(arguments)
+    };
+    let action = match parsed {
         Ok(action) => action,
         Err(message) => {
             eprintln!("preagent: {message}");
@@ -34,6 +46,27 @@ fn main() -> ExitCode {
             println!("preagent {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        Action::Tui(options) => run_tui(options),
+        Action::Mcp => run_mcp(),
+        Action::Resume {
+            agent,
+            mode,
+            dry_run,
+        } => match agent::resume_invocation(agent, mode) {
+            Ok(invocation) if dry_run => {
+                println!("Agent arguments: {}", invocation.display());
+                println!("No agent was started. No session data was read.");
+                ExitCode::SUCCESS
+            }
+            Ok(invocation) => {
+                eprintln!("preagent: opening native session; the agent controls provider, cost and permissions");
+                execute(invocation)
+            }
+            Err(error) => {
+                eprintln!("preagent: {error}");
+                ExitCode::from(2)
+            }
+        },
         Action::Route(options) => {
             let options = match resolve_prompt(options) {
                 Ok(options) => options,
@@ -85,12 +118,20 @@ fn main() -> ExitCode {
                     .investigation_hint
                     .map(slm::json_quote)
                     .unwrap_or_else(|| "null".to_string());
+                let review = if options.review {
+                    format!(",\"prompt_review\":{}", prompt_review::json(&decision))
+                } else {
+                    String::new()
+                };
                 println!(
-                    "{prefix},\"slm_status\":\"{status}\",\"slm_tier\":{slm_tier},\"slm_error\":{slm_error},\"recommended_tier\":\"{}\",\"investigation_hint\":{investigation_hint}}}",
+                    "{prefix},\"slm_status\":\"{status}\",\"slm_tier\":{slm_tier},\"slm_error\":{slm_error},\"recommended_tier\":\"{}\",\"investigation_hint\":{investigation_hint}{review}}}",
                     recommended.as_str()
                 );
             } else {
                 println!("{}", decision.to_text());
+                if options.review {
+                    println!("{}", prompt_review::text(&decision));
+                }
                 println!("SLM status: {status}");
                 if status == "skipped_confident_rules" {
                     println!(
@@ -191,6 +232,40 @@ fn main() -> ExitCode {
 
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
 
+#[cfg(feature = "mcp")]
+fn run_mcp() -> ExitCode {
+    match mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("preagent mcp: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+#[cfg(not(feature = "mcp"))]
+fn run_mcp() -> ExitCode {
+    eprintln!("preagent mcp: this build omits MCP; rebuild with --features mcp");
+    ExitCode::FAILURE
+}
+
+#[cfg(feature = "tui")]
+fn run_tui(options: Options) -> ExitCode {
+    match tui::interact(options) {
+        Ok(Some(options)) => run(options),
+        Ok(None) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("preagent tui: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(feature = "tui"))]
+fn run_tui(_: Options) -> ExitCode {
+    eprintln!("preagent tui: this build omits the terminal workspace; rebuild without '--no-default-features' to enable it");
+    ExitCode::FAILURE
+}
+
 fn resolve_prompt(mut options: Options) -> Result<Options, String> {
     if !options.stdin && options.prompt_file.is_none() {
         return Ok(options);
@@ -243,6 +318,10 @@ fn run(options: Options) -> ExitCode {
         decision.tier_label(),
         options.agent.as_str()
     );
+    execute(invocation)
+}
+
+fn execute(invocation: agent::Invocation) -> ExitCode {
     match invocation.execute() {
         // Windows exit codes are 32 bits (including Ctrl+C's NTSTATUS).
         // ExitCode::from(u8) would silently turn native failures into code 1.

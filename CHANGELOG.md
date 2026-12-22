@@ -3,10 +3,14 @@
 Preagent follows semantic versioning for its command-line interface, with
 experimental features explicitly identified.
 
-## Unreleased
+## 0.2.0
 
-- Post-release installation documentation and cross-platform release workflow maintenance.
-  The published v0.1.0 binaries and tag are unchanged.
+- Local read-only MCP tool for coding-agent sessions, with risk-aware effort and optional budget preference. Supports modern discovery and legacy stdio initialization; no model calls, file reads or subprocess execution by the MCP tool.
+- Portable agent skill and integration documentation.
+- Default-feature terminal workspace with explicit confirmation, prompt editing and previews; dependency-free CLI-only and MCP-only variants remain available.
+- Native Codex and Claude session picker, current-project continuation and specific session resume; dry-run supported.
+- Explicit file-based agent presets and deterministic prompt-review advice; no hidden rewriting, routing override, paid API calls or provider switching.
+- Investigation guidance for uncertain tasks, as well as prior release workflow and installation fixes.
 
 ## [0.1.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0) (2026-11-28 UTC)
 

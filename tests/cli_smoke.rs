@@ -39,6 +39,23 @@ fn preagent(arguments: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn tui_help_and_noninteractive_errors_are_actionable() {
+    let help = preagent(&["tui", "--help"]);
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("F6 confirms"));
+    let invalid = preagent(&["tui", "--agent", "codex"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    let output = preagent(&["tui", "--no-git"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let message = String::from_utf8(output.stderr).unwrap();
+    #[cfg(feature = "tui")]
+    assert!(message.contains("interactive terminal is required"));
+    #[cfg(not(feature = "tui"))]
+    assert!(message.contains("rebuild without '--no-default-features'"));
+}
+
+#[test]
 fn route_json_is_machine_readable_and_uses_no_model_override() {
     let output = preagent(&["route", "--no-git", "--json", "Fix authentication bug"]);
     assert!(output.status.success());
@@ -894,4 +911,146 @@ fn windows_rejects_batch_shims_without_a_native_executable() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!scratch.0.join("launched-batch.txt").exists());
     assert!(String::from_utf8_lossy(&output.stderr).contains("native .exe not found on PATH"));
+}
+
+#[test]
+fn resume_and_preset_dry_runs_are_explicit() {
+    let scratch = Scratch::new();
+    let preset = scratch.0.join("conserve.preagent");
+    std::fs::write(
+        &preset,
+        "agent=codex\nmodel=selected-local\noss=true\nlocal_provider=ollama\neffort=none\n",
+    )
+    .unwrap();
+    let path = preset.to_str().unwrap();
+    let task = "  Fix \"login\"\r\nDo not change behavior.";
+    let run = preagent(&["run", "--no-git", "--preset", path, "--dry-run", "--", task]);
+    assert!(run.status.success());
+    let text = String::from_utf8(run.stdout).unwrap();
+    assert!(text.contains("selected-local"));
+    assert!(text.contains(&format!("{task:?}")));
+    assert!(text.contains("No agent was started"));
+    assert_eq!(
+        preagent(&[
+            "run",
+            "--preset",
+            path,
+            "--model",
+            "conflicting",
+            "--dry-run",
+            "x"
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+    let r = preagent(&["resume", "--dry-run", "--last"]);
+    assert!(r.status.success());
+    assert!(String::from_utf8(r.stdout)
+        .unwrap()
+        .contains("codex \"resume\" \"--last\""));
+    let r = preagent(&[
+        "resume",
+        "--agent",
+        "claude",
+        "--session",
+        "session with spaces",
+        "--dry-run",
+    ]);
+    assert!(r.status.success());
+    assert!(String::from_utf8(r.stdout)
+        .unwrap()
+        .contains("claude \"--resume\" \"session with spaces\""));
+    assert_eq!(
+        preagent(&["resume", "--last", "--session", "id"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        preagent(&["resume", "--agent", "opencode", "--dry-run"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        preagent(&["resume", "--session", "--all", "--dry-run"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let review = preagent(&[
+        "route",
+        "--no-git",
+        "--review",
+        "--json",
+        "Fix authentication bug",
+    ]);
+    assert!(review.status.success());
+    assert!(String::from_utf8(review.stdout)
+        .unwrap()
+        .contains("\"prompt_review\":["));
+}
+
+#[cfg(feature = "mcp")]
+#[test]
+fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
+    let scratch = Scratch::new();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .arg("mcp")
+        .current_dir(&scratch.0)
+        .env("PATH", &scratch.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let requests = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"name":"review_task","arguments":{"prompt":"Fix authentication vulnerability","budget":"conserve"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"review_task","arguments":{"prompt":"Fix a README typo"}}}"#,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run","arguments":{"prompt":"command"}}}"#,
+    ];
+    for request in requests {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let lines: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines[0]["result"]["supportedVersions"][0], "2026-07-28");
+    assert_eq!(lines[1]["result"]["tools"][0]["name"], "review_task");
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 1);
+    let report: serde_json::Value =
+        serde_json::from_str(lines[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(report["tier"], "complex");
+    assert_eq!(report["suggested_effort"], "high");
+    assert_eq!(report["advisory_only"], true);
+    assert_eq!(lines[3]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(lines[4]["result"]["tools"][0]["name"], "review_task");
+    assert_eq!(lines[5]["result"]["isError"], false);
+    assert_eq!(lines[6]["error"]["code"], -32602);
+    assert_eq!(std::fs::read_dir(&scratch.0).unwrap().count(), 0);
+}
+
+#[cfg(not(feature = "mcp"))]
+#[test]
+fn minimal_build_reports_mcp_feature_disabled() {
+    let out = preagent(&["mcp"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("--features mcp"));
 }

@@ -16,8 +16,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.74.0'
-      - name: Verify library and CLI on minimum Rust
+      - name: Verify default features on minimum Rust
         run: cargo +1.74.0 test --all-targets --locked
+      - name: Verify CLI-only build on minimum Rust
+        run: cargo +1.74.0 test --no-default-features --all-targets --locked
 
   test:
     name: Test (${{ matrix.os }})
@@ -34,9 +36,13 @@ jobs:
       - name: Formatting
         run: cargo fmt --all --check
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Tests
         run: cargo test --all-targets --locked
+      - name: Test minimal CLI-only build
+        run: cargo test --no-default-features --all-targets --locked
+      - name: Test CLI and MCP without TUI
+        run: cargo test --no-default-features --features mcp --all-targets --locked
       - name: Evaluate routing smoke corpus
         run: cargo run --locked -- eval --json
       - name: Validate frozen held-out task manifest

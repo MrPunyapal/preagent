@@ -1,4 +1,4 @@
-use crate::cli::{Agent, Options};
+use crate::cli::{Agent, Options, SessionMode};
 use std::process::{Command, ExitStatus};
 
 #[cfg(unix)]
@@ -8,6 +8,24 @@ use std::os::unix::process::ExitStatusExt;
 pub struct Invocation {
     pub executable: &'static str,
     pub arguments: Vec<String>,
+}
+
+pub fn resume_invocation(agent: Agent, mode: SessionMode) -> Result<Invocation, String> {
+    let (executable, arguments) = match (agent, mode) {
+        (Agent::Codex, SessionMode::Picker) => ("codex", vec!["resume".into()]),
+        (Agent::Codex, SessionMode::Last) => ("codex", vec!["resume".into(), "--last".into()]),
+        (Agent::Codex, SessionMode::Id(id)) => ("codex", vec!["resume".into(), id]),
+        (Agent::Claude, SessionMode::Picker) => ("claude", vec!["--resume".into()]),
+        (Agent::Claude, SessionMode::Last) => ("claude", vec!["--continue".into()]),
+        (Agent::Claude, SessionMode::Id(id)) => ("claude", vec!["--resume".into(), id]),
+        (Agent::OpenCode, _) => {
+            return Err("native session resume is not yet supported for OpenCode".into())
+        }
+    };
+    Ok(Invocation {
+        executable,
+        arguments,
+    })
 }
 
 pub fn invocation(options: &Options) -> Invocation {
