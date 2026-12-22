@@ -85,7 +85,8 @@ fn call(params: &Value, modern: bool) -> Value {
     };
     // No Git probing or process execution. Only the caller's explicit task is analyzed.
     let decision = crate::router::classify(prompt, &crate::context::RepoContext::default());
-    let advice = match (budget, decision.tier) {
+    let routing_tier = crate::auto_policy::effective_tier(&decision);
+    let advice = match (budget, routing_tier) {
         ("conserve", crate::router::Tier::Simple) => "Use low effort if the narrow scope is confirmed.",
         ("conserve", _) => "Conserve usage by narrowing the task; do not lower effort below the indicated risk tier.",
         ("quality", _) => "Prioritize verification and sufficient effort; increase only if the task needs it.",
@@ -95,7 +96,10 @@ fn call(params: &Value, modern: bool) -> Value {
         "intent":decision.intent.as_str(),
         "tier":decision.tier.as_str(),
         "uncertain":decision.uncertain,
-        "suggested_effort":decision.tier.suggested_effort(),
+        "suggested_effort":routing_tier.suggested_effort(),
+        "routing_tier":routing_tier.as_str(),
+        "suggested_delegate":format!("preagent-{}",routing_tier.as_str()),
+        "delegation_requires_configured_role":true,
         "reasons":decision.reasons,
         "investigation_hint":decision.investigation_hint,
         "budget_preference":budget,
@@ -245,6 +249,8 @@ mod tests {
             serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(content["tier"], "complex");
         assert_eq!(content["suggested_effort"], "high");
+        assert_eq!(content["suggested_delegate"], "preagent-complex");
+        assert_eq!(content["delegation_requires_configured_role"], true);
         assert_eq!(content["advisory_only"], true);
         assert!(content["model_override"].is_null());
         assert_eq!(result["result"]["resultType"], "complete");

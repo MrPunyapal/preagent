@@ -1,4 +1,5 @@
 mod agent;
+mod auto_policy;
 mod cli;
 mod context;
 mod doctor;
@@ -48,6 +49,18 @@ fn main() -> ExitCode {
         }
         Action::Tui(options) => run_tui(options),
         Action::Mcp => run_mcp(),
+        Action::Delegates { policy, output } => {
+            match auto_policy::Policy::load(&policy).and_then(|p| p.export(output.as_deref())) {
+                Ok(text) => {
+                    println!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("preagent: {error}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         Action::Resume {
             agent,
             mode,
@@ -156,6 +169,17 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Action::Auto {
+            options,
+            policy,
+            session,
+        } => match resolve_prompt(options) {
+            Ok(options) => run_auto(options, &policy, session.as_deref()),
+            Err(error) => {
+                eprintln!("preagent: {error}");
+                ExitCode::from(2)
+            }
+        },
         Action::Run(options) => match resolve_prompt(options) {
             Ok(options) => run(options),
             Err(error) => {
@@ -292,6 +316,46 @@ fn resolve_prompt(mut options: Options) -> Result<Options, String> {
     }
     options.prompt = prompt;
     Ok(options)
+}
+
+fn run_auto(mut options: Options, policy_file: &str, session: Option<&str>) -> ExitCode {
+    let result = (|| {
+        let policy = auto_policy::Policy::load(policy_file)?;
+        let decision = router::classify(&options.prompt, &context::discover(!options.no_git));
+        let (tier, chosen) = policy.select(&decision);
+        options.agent = chosen.agent;
+        options.model = chosen.model.clone();
+        options.effort = chosen.effort.clone();
+        let invocation = match session {
+            Some(id) => agent::routed_resume_invocation(&options, id)?,
+            None => agent::invocation(&options),
+        };
+        Ok::<_, String>((tier, decision, invocation))
+    })();
+    match result {
+        Ok((tier, decision, invocation)) => {
+            let message = format!("Automatic policy: {} tier -> {} model {} / effort {} (configured provider unchanged)",
+                tier.as_str(), options.agent.as_str(), options.model.as_deref().unwrap_or("default"),
+                options.effort.as_deref().unwrap_or("default"));
+            if options.dry_run {
+                println!("{}", decision.to_text());
+                println!("{message}");
+                println!("Agent arguments: {}", invocation.display());
+                println!("No agent was started. Original prompt is unchanged.");
+                ExitCode::SUCCESS
+            } else {
+                eprintln!("{message}");
+                if decision.uncertain {
+                    eprint!("{}", decision.review_guidance());
+                }
+                execute(invocation)
+            }
+        }
+        Err(error) => {
+            eprintln!("preagent: {error}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn run(options: Options) -> ExitCode {

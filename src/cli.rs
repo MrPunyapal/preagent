@@ -52,6 +52,15 @@ pub enum Action {
         mode: SessionMode,
         dry_run: bool,
     },
+    Auto {
+        options: Options,
+        policy: String,
+        session: Option<String>,
+    },
+    Delegates {
+        policy: String,
+        output: Option<String>,
+    },
     Version,
     Mcp,
     Route(Options),
@@ -85,6 +94,8 @@ USAGE
     preagent quickstart
     preagent tui [--no-git] [--preset FILE]
     preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
+    preagent auto --policy FILE [--session ID] [--dry-run] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent delegates --policy FILE [--output NEW_DIRECTORY]
     preagent help [command]
     preagent heldout list [--json]
     preagent heldout route [--json] [--slm INSTALLED_MODEL]
@@ -98,6 +109,8 @@ COMMANDS
     route    Classify a prompt locally without calling an AI service.
     run      Start the selected coding agent with the ORIGINAL prompt.
     resume   Open a native session picker or resume a saved session.
+    auto     Automatically select a user-configured model/effort for a new or resumed native session.
+    delegates  Generate three native subagent definitions from the explicit auto policy.
     mcp      Serve local read-only routing and prompt review over stdio.
     eval     Score the built-in, labeled routing smoke corpus (no AI calls).
     doctor   Report installed agents and loopback Ollama availability.
@@ -129,7 +142,7 @@ OPTIONS
 
 Routing is advisory, not calibrated. Optional SLM inference needs a locally
 running Ollama and an installed model; no model is downloaded automatically.
-Automatic model choice and prompt rewriting remain out of scope.
+Use auto with an explicit policy for automatic model/effort selection. Prompt rewriting remains out of scope.
 A Codex cloud model may incur provider charges. Use --oss with a verified
 local model and runtime for a fully local execution workflow.";
 
@@ -177,7 +190,7 @@ NOTES
     --stdin reads until EOF; prefer --prompt-file for interactive sessions.
     --effort is explicit only; none is Codex-only. No automatic model choice.
     --preset FILE uses an explicit profile; cannot mix with agent settings.
-    Cloud agents may use paid services; verify the provider yourself.
+    Cloud agents may use paid services; verify the provider yourself. Use auto only with a verified policy.
     Use -- before a positional prompt beginning with a hyphen.
     Run 'preagent quickstart' for first-time setup."#;
 
@@ -258,8 +271,12 @@ pub fn help(topic: Option<&str>) -> &'static str {
         Some("heldout") => HELDOUT_HELP,
         Some("quickstart") => QUICKSTART,
         Some("tui") => TUI_HELP,
+        Some("delegates") => "USAGE\n    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nPreview or export three native subagent definitions. Never changes an installed agent configuration or overwrites an existing directory.",
+        Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. Use --session for an existing idle native Codex or Claude chat; no transcript or provider changes. Dry-run previews the exact native command.",
         Some("mcp") => "USAGE\n    preagent mcp\n\nRead-only stdio MCP server for use inside existing coding agents. No agent calls or files are accessed.",
-        Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
+        Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
+    preagent auto --policy FILE [--session ID] [--dry-run] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
         _ => HELP,
     }
 }
@@ -290,11 +307,38 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                         | "tui"
                         | "resume"
                         | "mcp"
+                        | "auto"
+                        | "delegates"
                 ) {
                     return Err(format!("unknown help topic '{name}'"));
                 }
             }
             return Ok(Action::Help(topic));
+        }
+        "delegates" => {
+            let mut policy = None;
+            let mut output = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--help" | "-h" => return Ok(Action::Help(Some(command))),
+                    "--policy" if policy.is_none() => {
+                        policy = Some(next_value(&mut args, "--policy")?)
+                    }
+                    "--output" if output.is_none() => {
+                        output = Some(next_value(&mut args, "--output")?)
+                    }
+                    _ => {
+                        return Err(
+                            "usage: preagent delegates --policy FILE [--output NEW_DIRECTORY]"
+                                .into(),
+                        )
+                    }
+                }
+            }
+            return Ok(Action::Delegates {
+                policy: policy.ok_or("delegates requires --policy FILE")?,
+                output,
+            });
         }
         "mcp" => {
             return match (args.next().as_deref(), args.next()) {
@@ -361,7 +405,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 dry_run,
             });
         }
-        "route" | "run" | "eval" | "doctor" | "models" | "heldout" => {}
+        "route" | "run" | "auto" | "eval" | "doctor" | "models" | "heldout" => {}
         _ => {
             return Err(format!(
                 "unknown command '{command}'; run 'preagent --help' to list commands"
@@ -410,11 +454,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         };
     }
 
-    let is_run = command == "run";
+    let is_auto = command == "auto";
+    let is_run = command == "run" || is_auto;
     let mut options = Options::default();
     let mut prompt_words = Vec::new();
     let mut preset = None;
     let mut explicit_agent_settings = false;
+    let mut policy = None;
+    let mut auto_session = None;
     while let Some(argument) = args.next() {
         match argument.as_str() {
             "--help" | "-h" => return Ok(Action::Help(Some(command))),
@@ -449,6 +496,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 preset = Some(next_value(&mut args, "--preset")?)
             }
             "--dry-run" if is_run => options.dry_run = true,
+            "--policy" if is_auto && policy.is_none() => {
+                policy = Some(next_value(&mut args, "--policy")?)
+            }
+            "--session" if is_auto && auto_session.is_none() => {
+                let id = next_value(&mut args, "--session")?;
+                if id.len() > 1024 || id.chars().any(char::is_control) {
+                    return Err("invalid session identifier".into());
+                }
+                auto_session = Some(id);
+            }
             "--agent" if is_run => {
                 explicit_agent_settings = true;
                 options.agent = match next_value(&mut args, "--agent")?.as_str() {
@@ -490,6 +547,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     options.prompt = prompt_words.join(" ");
     if !options.stdin && options.prompt_file.is_none() && options.prompt.trim().is_empty() {
         return Err("a non-empty prompt is required".to_string());
+    }
+    if is_auto {
+        if explicit_agent_settings || preset.is_some() {
+            return Err("auto uses only --policy for agent/model/effort settings".into());
+        }
+        return Ok(Action::Auto {
+            options,
+            policy: policy.ok_or("auto requires --policy FILE")?,
+            session: auto_session,
+        });
     }
     if is_run {
         if let Some(path) = preset {

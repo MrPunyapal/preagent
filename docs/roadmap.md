@@ -71,3 +71,14 @@ Acceptance: validated routing works on both local and optional cloud agents.
 - Preserve original prompt; additions must be opt-in and inspectable.
 - Measure impact on coding outcomes, tokens, and latency.
 - Do not keep the feature if performance or intent preservation regresses.
+
+## v0.2.0: in-agent preflight and explicit automatic routing
+
+- Read-only local MCP and portable skill for Codex, Claude Code and compatible clients.
+- Deterministic `auto` policy selects only user-declared model/effort pairs. An uncertain simple task uses standard; a complex task never downroutes. Launch a new native session or resume an explicitly identified idle session for the next original prompt. No provider or approval override.
+- Optional native subagent definitions generated from that policy and an advisory MCP role recommendation for opt-in in-chat delegation. This is not a main-chat model switch; the host controls invocation and may reject or substitute settings.
+- TUI, manual presets, native resume and prompt review; the CLI-only build retains zero compiled third-party dependencies.
+
+Release gates: format/lint, default/MCP-only/minimal tests, Rust 1.74, Windows/Linux/macOS CI, version-matched release packages. Native process stubs and stdio tests are not evidence of real agent inference or token savings.
+
+Later: native app-server/SDK controller that routes every submitted turn without exiting the current UI, verified account model discovery, and independently measured cost/quality tradeoffs. Avoid automatic provider changes, interception of native clients, unverified model defaults and paid APIs.

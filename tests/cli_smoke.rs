@@ -428,6 +428,86 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
     let path = std::env::join_paths(paths).unwrap();
+    // Real child-process handoff, using only our isolated stubs.
+    let policy = scratch.0.join("auto.policy");
+    let task = "Fix authentication vulnerability with \"quoted\" text";
+    for agent in ["codex", "claude"] {
+        std::fs::write(&policy, format!("agent={agent}\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n")).unwrap();
+        let file = policy.to_str().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_preagent"))
+            .args([
+                "auto",
+                "--policy",
+                file,
+                "--session",
+                "existing session",
+                "--no-git",
+                "--",
+                task,
+            ])
+            .env("PATH", &path)
+            .env("PREAGENT_TEST_EXIT", "37")
+            .current_dir(&scratch.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(37));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let expected = if agent == "codex" {
+            vec![
+                "resume",
+                "--model",
+                "large",
+                "-c",
+                "model_reasoning_effort=\"high\"",
+                "--",
+                "existing session",
+                task,
+            ]
+        } else {
+            vec![
+                "--resume",
+                "existing session",
+                "--model",
+                "large",
+                "--effort",
+                "high",
+                "--",
+                task,
+            ]
+        };
+        let args: Vec<_> = stdout.lines().filter(|s| s.starts_with("ARG ")).collect();
+        assert_eq!(
+            args,
+            expected
+                .iter()
+                .map(|s| format!("ARG {s:?}"))
+                .collect::<Vec<_>>()
+        );
+        assert!(stdout.contains(&format!("CWD {:?}", scratch.0.canonicalize().unwrap())));
+        let preview = preagent(&[
+            "auto",
+            "--policy",
+            file,
+            "--dry-run",
+            "--no-git",
+            "Fix a README typo",
+        ]);
+        assert!(preview.status.success());
+        assert!(String::from_utf8(preview.stdout)
+            .unwrap()
+            .contains("model small / effort low"));
+        let invalid = preagent(&[
+            "auto",
+            "--policy",
+            file,
+            "--model",
+            "override",
+            "--dry-run",
+            "x",
+        ]);
+        assert_eq!(invalid.status.code(), Some(2));
+    }
     let uncertain = "The worker occasionally runs twice. Find out why.";
     let prompts = [
         "  Fix \"登录\" 🦀\r\nsecond line & echo unsafe | %PATH% !x! $(whoami) `x` \\",
@@ -1053,4 +1133,27 @@ fn minimal_build_reports_mcp_feature_disabled() {
     assert!(String::from_utf8(out.stderr)
         .unwrap()
         .contains("--features mcp"));
+}
+
+#[test]
+fn delegation_exports_only_to_new_directory() {
+    let scratch = Scratch::new();
+    let policy = scratch.0.join("routing.policy");
+    std::fs::write(&policy,"agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=medium-model\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n").unwrap();
+    let outdir = scratch.0.join("export");
+    let args = [
+        "delegates",
+        "--policy",
+        policy.to_str().unwrap(),
+        "--output",
+        outdir.to_str().unwrap(),
+    ];
+    assert!(preagent(&args).status.success());
+    assert_eq!(std::fs::read_dir(&outdir).unwrap().count(), 3);
+    let path = outdir.join("preagent-complex.toml");
+    let previous = std::fs::read_to_string(&path).unwrap();
+    assert!(previous.contains("model = \"large\""));
+    assert!(previous.contains("model_reasoning_effort = \"high\""));
+    assert_eq!(preagent(&args).status.code(), Some(2));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), previous);
 }

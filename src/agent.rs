@@ -28,6 +28,34 @@ pub fn resume_invocation(agent: Agent, mode: SessionMode) -> Result<Invocation, 
     })
 }
 
+/// Resume the exact user-selected idle session with the chosen model and the
+/// original prompt. No provider, sandbox or approval overrides are added.
+pub fn routed_resume_invocation(options: &Options, session: &str) -> Result<Invocation, String> {
+    if session.is_empty()
+        || session.starts_with('-')
+        || session.len() > 1024
+        || session.chars().any(char::is_control)
+    {
+        return Err("invalid session identifier".into());
+    }
+    match options.agent {
+        Agent::Codex => {
+            let mut call = codex_invocation(options);
+            call.arguments.insert(0, "resume".into());
+            let index = call.arguments.len() - 1;
+            call.arguments.insert(index, session.into());
+            Ok(call)
+        }
+        Agent::Claude => {
+            let mut call = claude_invocation(options);
+            call.arguments
+                .splice(0..0, ["--resume".into(), session.into()]);
+            Ok(call)
+        }
+        Agent::OpenCode => Err("automatic resume is supported for Codex and Claude only".into()),
+    }
+}
+
 pub fn invocation(options: &Options) -> Invocation {
     match options.agent {
         Agent::Codex => codex_invocation(options),

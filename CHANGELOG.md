@@ -9,7 +9,9 @@ experimental features explicitly identified.
 - Portable agent skill and integration documentation.
 - Default-feature terminal workspace with explicit confirmation, prompt editing and previews; dependency-free CLI-only and MCP-only variants remain available.
 - Native Codex and Claude session picker, current-project continuation and specific session resume; dry-run supported.
-- Explicit file-based agent presets and deterministic prompt-review advice; no hidden rewriting, routing override, paid API calls or provider switching.
+- Explicit file-based presets and deterministic prompt-review advice.
+- Opt-in automatic tier-to-model/effort policy for Codex and Claude: launch a new native chat or resume a named existing idle session with the original prompt and chosen model. Uncertain simple tasks are raised to standard. No guessed models, automatic provider switches or paid API calls by Preagent.
+- Export three native subagent definitions from the same policy; MCP suggests the corresponding configured role for optional in-chat delegation. The host controls subagent execution and may use its own paid services.
 - Investigation guidance for uncertain tasks, as well as prior release workflow and installation fixes.
 
 ## [0.1.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0) (2026-11-28 UTC)

@@ -4,7 +4,7 @@ An offline-first, open-source pre-agent for coding assistants.
 
 **[Download the latest published release](https://github.com/MrPunyapal/preagent/releases/latest).** The CLI provides
 deterministic, explainable task classification and safe coding-agent execution
-pass-through. It is not yet an automatic model router or a bundled SLM.
+pass-through. The v0.2.0 development build adds explicit, opt-in automatic model routing; no bundled SLM.
 Optional local Ollama classification is experimental and advisory.
 The v0.2.0 development build adds a read-only MCP tool that works inside your existing coding agent, plus an optional terminal workspace. The published v0.1.0 binary does not include these new features.
 
@@ -15,7 +15,7 @@ The v0.2.0 development build adds a read-only MCP tool that works inside your ex
 - No model or API service is required for local task classification.
 - Local classification without API keys, network calls, or telemetry.
 - The developer's prompt is forwarded unchanged as a single process argument.
-- No unverified model IDs, automatic provider changes, or hidden prompt rewrites.
+- No guessed model IDs, automatic provider changes, or hidden prompt rewrites. Automatic model selection is opt-in and restricted to an explicit user policy.
 - Native Codex approvals, authentication, and sandbox configuration stay in control.
 - Optional local inference remains opt-in; rules work without a model.
 
@@ -29,7 +29,7 @@ claude mcp add --transport stdio preagent -- preagent mcp
 ```
 
 Then ask: `Use Preagent to review this task before coding; conserve usage.`
-It provides risk-aware effort and prompt guidance, not automatic model changes or actual balance estimates. See [setup instructions for Codex, Claude Code and OpenCode](docs/inside-agents.md) and the optional [portable agent skill](skills/preagent/SKILL.md).
+It provides risk-aware effort and prompt guidance, plus a recommended configured subagent role, not direct main-model changes or actual balance estimates. For actual model switching with the next prompt, use `preagent auto`. See [setup instructions for Codex, Claude Code and OpenCode](docs/inside-agents.md) and the optional [portable agent skill](skills/preagent/SKILL.md).
 
 ## Standalone first run
 
@@ -99,6 +99,26 @@ Install Rust 1.74+ and Cargo. Build and test with:
     cargo test --all-targets --locked
 
 ## Usage
+
+Automatically choose a configured model and effort **before** sending a new prompt. Use a single trusted policy file with your available models:
+
+```ini
+agent=codex
+simple_model=YOUR_SMALL_MODEL
+simple_effort=low
+standard_model=YOUR_EVERYDAY_MODEL
+standard_effort=medium
+complex_model=YOUR_STRONG_MODEL
+complex_effort=high
+```
+
+```sh
+preagent auto --policy routing.preagent --dry-run "Fix the README typo"
+preagent auto --policy routing.preagent --session SESSION_ID --dry-run "Fix authentication"
+preagent delegates --policy routing.preagent --output preagent-agents
+```
+
+Remove `--dry-run` to launch the native agent with the chosen model and effort. A session ID resumes that existing idle native chat with the original prompt. It does not intercept future prompts typed directly into the native UI. The user controls the provider, available models and billing. Uncertain low-tier tasks use the standard tier instead. [Read the configuration and in-chat delegation guide](docs/inside-agents.md).
 
 Resume a prior native session without changing its provider or reading transcripts:
 
@@ -176,8 +196,8 @@ PREAGENT_OLLAMA_PORT to choose another loopback port. It never downloads
 models, requests paid services, or contacts external hosts. A local runtime
 and an already installed model are required. Failures preserve the
 deterministic decision and model suggestions cannot downgrade a higher-risk
-rules-based tier. The suggestion does not automatically override the Codex
-model or reasoning effort.
+rules-based tier. The optional SLM suggestion does not automatically override the Codex
+model or reasoning effort. The separate `auto` command uses only the deterministic rules and explicit user policy.
 
 Preview the Codex command without launching it:
 

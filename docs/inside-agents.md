@@ -2,7 +2,7 @@
 
 Preagent v0.2.0 provides a local, read-only stdio MCP tool called `review_task`.
 It accepts the task and an optional budget preference (conserve, balanced, quality),
-then returns the deterministic intent, risk tier, suggested effort, reasons, and
+then returns the deterministic intent, risk tier, suggested effort, reasons, suggested native delegate role, and
 prompt-review suggestions. It never starts an agent, calls a model, reads your
 repository, stores the prompt, or changes the provider, model, effort, or permissions.
 The agent itself may use subscribed or metered inference; the MCP tool has no
@@ -59,9 +59,7 @@ See [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/).
 
 The assistant calls `review_task` with the task and budget. Treat the response
 as advice: if it is high-risk or uncertain, keep sufficient effort and ask for
-missing details. Do not silently switch models. An already-running model cannot
-be changed for the turn that invoked the tool. The user can change the model or
-effort in the native agent for subsequent turns.
+missing details. Do not silently switch models. An already-running model cannot be changed by this MCP tool. Use the separate explicit auto-routing command below to switch the model for the next native turn, or opt into a single configured subagent in the current chat.
 
 The server supports a minimal tool-only subset of MCP 2026-07-28 discovery and
 legacy 2025-11-25/2025-06-18/2025-03-26/2024-11-05 initialization over newline-delimited
@@ -77,3 +75,72 @@ or `.claude/skills` directory in the project. Review the skill and do not overwr
 an existing skill of the same name. Installation is manual; Preagent does not modify
 the user's agent configuration.
 The minimal `--no-default-features` build omits MCP and TUI while retaining the CLI.
+
+## Actual automatic switching: next native turn
+
+Create a policy file with only model IDs and effort levels you have verified are
+available under your selected native provider. All three tiers are required.
+
+```ini
+agent=codex
+simple_model=YOUR_SMALL_MODEL
+simple_effort=low
+standard_model=YOUR_EVERYDAY_MODEL
+standard_effort=medium
+complex_model=YOUR_STRONG_MODEL
+complex_effort=high
+```
+
+For Claude Code use `agent=claude` and its supported model IDs and efforts.
+Preagent chooses the tier from the original prompt and optionally Git metadata;
+uncertain simple tasks are raised to standard. The deterministic risk tier is
+not an empirical model-capability or cost estimate. Do not route a risk tier
+to a model you have not verified for that kind of task.
+
+```sh
+preagent auto --policy routing.preagent --dry-run "Fix README typo"
+preagent auto --policy routing.preagent --session SESSION_ID --dry-run "Fix authentication"
+preagent auto --policy routing.preagent --session SESSION_ID "Fix authentication"
+```
+
+The last command resumes the specified **idle** native session with the selected
+model and effort, and passes the original prompt as one argument. Without
+`--session` it launches a new native chat. The existing active client should
+be idle/closed before you resume. This is a next-turn handoff through native
+CLI commands, not an interception of prompts within a running native UI. A
+later prompt typed directly inside that agent will use its native settings.
+Preagent does not set provider, approval mode, sandbox mode, or billing
+configuration. It cannot detect cache costs, actual balance or account model
+availability; validate the policy with the native agent first. A failed launch
+does not silently retry with another model. Codex [resume reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
+and Claude [CLI reference](https://code.claude.com/docs/en/cli-reference).
+
+## Optional delegation inside an existing chat
+
+Generate three matching subagent definitions without touching installed settings:
+
+```sh
+preagent delegates --policy routing.preagent
+preagent delegates --policy routing.preagent --output preagent-agents
+```
+
+The second form creates a new directory and writes three files; it never overwrites
+a directory that already exists. Review them and copy the files to the native
+agent directory in your project, without replacing existing agent definitions:
+`.codex/agents/` for Codex or `.claude/agents/` for Claude Code. Install the
+portable Preagent skill described above. To opt in, ask in the existing chat:
+
+> Use Preagent to route this task to one configured model-specific subagent.
+
+The MCP report returns one suggested role, `preagent-simple`,
+`preagent-standard`, or `preagent-complex`. The skill directs the native host
+to use that configured role only when the user opted in. The main chat model
+does not change. The host retains permissions and may reject or substitute
+models; verify the actual agent and avoid repeated/nested calls. Delegation can
+consume more tokens than a single routed turn. See [Codex custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+and [Claude Code custom subagents](https://code.claude.com/docs/en/sub-agents).
+
+Local tests verify exact CLI arguments, effort/model selection, resume behavior
+with isolated native stubs, exported definitions, and stdio tool results.
+Real model quality, usage savings and automatic host delegation have not been
+measured. No paid inference is part of these tests.
