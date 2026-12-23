@@ -1,6 +1,6 @@
 # Use Preagent inside a coding agent
 
-Preagent v0.2.0 provides a local, read-only stdio MCP tool called `review_task`.
+Preagent provides a local, read-only stdio MCP tool called `review_task`.
 It accepts the task and an optional budget preference (conserve, balanced, quality),
 then returns the deterministic intent, risk tier, suggested effort, reasons, suggested native delegate role, and
 prompt-review suggestions. It never starts an agent, calls a model, reads your
@@ -8,7 +8,7 @@ repository, stores the prompt, or changes the provider, model, effort, or permis
 The agent itself may use subscribed or metered inference; the MCP tool has no
 ability to inspect actual credit balances or prices.
 
-Use the v0.2.0 executable from a verified release, or a locally built candidate
+Use a default-feature executable (v0.2.0 or later) from a verified release, or a locally built candidate
 (`cargo build --locked --release`). Point the client to the absolute verified
 binary path if Preagent is not on PATH. Do not configure untrusted binaries.
 

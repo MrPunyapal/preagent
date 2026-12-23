@@ -2,11 +2,12 @@
 
 An offline-first, open-source pre-agent for coding assistants.
 
-**[Download the latest published release](https://github.com/MrPunyapal/preagent/releases/latest).** The CLI provides
-deterministic, explainable task classification and safe coding-agent execution
-pass-through. The v0.2.0 development build adds explicit, opt-in automatic model routing; no bundled SLM.
-Optional local Ollama classification is experimental and advisory.
-The v0.2.0 development build adds a read-only MCP tool that works inside your existing coding agent, plus an optional terminal workspace. The published v0.1.0 binary does not include these new features.
+**[Download the latest published release](https://github.com/MrPunyapal/preagent/releases/latest).**
+Run `preagent` to write and review a task in the terminal, or use `preagent route`
+for a local classification. The default build also includes the read-only
+`preagent mcp` server. Suggested effort is advisory. To choose a model and
+effort automatically, supply an explicit policy to `preagent auto`.
+Optional local Ollama classification is experimental. No model is bundled.
 
 ## Principles
 
@@ -19,7 +20,7 @@ The v0.2.0 development build adds a read-only MCP tool that works inside your ex
 - Native Codex approvals, authentication, and sandbox configuration stay in control.
 - Optional local inference remains opt-in; rules work without a model.
 
-## Use inside your coding agent (v0.2.0)
+## Use inside your coding agent
 
 Connect the local read-only MCP server, without launching a separate coding session:
 
@@ -55,13 +56,7 @@ services depending on its own configuration.
 
 **Install without Rust:** choose your platform archive and matching SHA-256 file
 from the [latest release](https://github.com/MrPunyapal/preagent/releases/latest).
-The historical v0.1.0 archive links below remain available; v0.1.0 does not include MCP or TUI.
-
-| Platform | Archive | SHA-256 |
-| --- | --- | --- |
-| Windows x64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Windows-X64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Windows-X64.tar.gz.sha256) |
-| Linux x64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Linux-X64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-Linux-X64.tar.gz.sha256) |
-| macOS ARM64 | [Download](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-macOS-ARM64.tar.gz) | [Checksum](https://github.com/MrPunyapal/preagent/releases/download/v0.1.0/preagent-v0.1.0-macOS-ARM64.tar.gz.sha256) |
+Choose Windows x64, Linux x64 or macOS ARM64. The archive name includes the release version.
 
 Verify the checksum before extracting or running the executable. No installer,
 Rust toolchain or global configuration is required. Follow the
@@ -85,13 +80,15 @@ effort override, and **F3** adds a line. **F5** opens the exact argument
 preview and **F6** confirms the handoff. The selected agent takes over the
 terminal and uses its own provider settings. Use **Esc** to return from the
 launch review or exit the workspace. Use **Page Up** and **Page Down** to
-inspect long results.
+inspect long results. The workspace needs at least 44 columns and 16 rows.
+Set `NO_COLOR=1` to use your terminal's colors. For plain text, run
+`preagent route --review "Fix the failing login test"`.
 
 The default build includes the terminal and MCP features. To build the minimal
 CLI-only binary, use `cargo build --release --locked --no-default-features`.
 To build only CLI + MCP, use `cargo build --release --locked --no-default-features --features mcp`.
 The `route`, `run`, `doctor`, and other command-line commands remain available
-in either build. The v0.1.0 downloadable binary is CLI-only.
+in either build.
 
 Install Rust 1.74+ and Cargo. Build and test with:
 
@@ -347,9 +344,8 @@ Apache License 2.0. See [LICENSE](LICENSE).
 
 ## CI binaries and releases
 
-The [v0.1.0 release](https://github.com/MrPunyapal/preagent/releases/tag/v0.1.0)
-contains the Windows x64, Linux x64 and macOS ARM64 archives and their
-SHA-256 sidecars from the [successful CI run for the released commit](https://github.com/MrPunyapal/preagent/actions/runs/46183717838).
+The [latest release](https://github.com/MrPunyapal/preagent/releases/latest)
+includes platform archives and matching SHA-256 checksums.
 The binaries are not code-signed or notarized. Install native coding agents
 separately if you want to use `run`.
 
@@ -358,7 +354,5 @@ CI artifact ZIPs contain the standalone executable, archive and checksum;
 they are not published releases.
 
 The tag-triggered release workflow is designed to validate version metadata,
-all three platform archives and checksums before publishing. The initial
-v0.1.0 release was published manually after a Windows workflow error, using
-the verified CI artifacts for its exact commit. See [release readiness](docs/release-readiness.md)
-and the [changelog](CHANGELOG.md) for provenance and limitations.
+all three platform archives and checksums before publishing.
+See the [changelog](CHANGELOG.md) for release history and limitations.

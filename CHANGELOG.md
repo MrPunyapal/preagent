@@ -3,7 +3,18 @@
 Preagent follows semantic versioning for its command-line interface, with
 experimental features explicitly identified.
 
-## 0.2.0
+## 0.3.0
+
+- The terminal workspace now separates the task editor, local routing advice,
+  prompt review and launch preview. The header shows the selected agent and actual
+  effort setting. Enter analyzes locally, F5 reviews arguments and F6 confirms launch.
+- The editor grows with the task and handles combining marks and joined emoji
+  as single graphemes. Long previews support paging. Set `NO_COLOR=1` for
+  terminal-default colors.
+- Updated the installation guide and clarified the distinction between local
+  advice and opt-in model selection via `preagent auto --policy FILE`.
+
+## [0.2.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.2.0)
 
 - Local read-only MCP tool for coding-agent sessions, with risk-aware effort and optional budget preference. Supports modern discovery and legacy stdio initialization; no model calls, file reads or subprocess execution by the MCP tool.
 - Portable agent skill and integration documentation.

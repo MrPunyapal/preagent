@@ -1,7 +1,7 @@
 //! Deterministic, optional advice; never mutates or forwards the original prompt.
 use crate::router::{Decision, Intent, Tier};
 
-fn suggestions(decision: &Decision) -> Vec<&str> {
+pub(crate) fn suggestions(decision: &Decision) -> Vec<&str> {
     let mut items = vec![
         "State the desired outcome and what must remain unchanged.",
         "Name the verification or test that would demonstrate success.",

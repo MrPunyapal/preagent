@@ -1,13 +1,13 @@
 use crate::{agent, cli::Agent, cli::Options, context, router, MAX_PROMPT_BYTES};
 use crossterm::{
-    cursor::{Hide, MoveTo, Show},
+    cursor::{Hide, Show},
     event::{
         self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
         KeyModifiers,
     },
-    execute, queue,
-    style::{Color, Print, ResetColor, SetForegroundColor},
-    terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
+    execute,
+    style::ResetColor,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use std::{
     env, fs,
@@ -17,7 +17,9 @@ use std::{
     process::Command,
     sync::atomic::{AtomicU64, Ordering},
 };
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+mod view;
+use view::draw;
 
 struct Screen {
     out: Stdout,
@@ -102,6 +104,15 @@ impl Workspace {
     }
 
     fn edited(&mut self) {
+        // An edit may join clusters on either side of the caret.
+        if self.cursor < self.options.prompt.len() {
+            self.cursor = self
+                .options
+                .prompt
+                .grapheme_indices(true)
+                .find(|(i, _)| *i >= self.cursor)
+                .map_or(self.options.prompt.len(), |(i, _)| i);
+        }
         self.decision = None;
         self.confirming = false;
         self.preview_offset = 0;
@@ -138,7 +149,7 @@ impl Workspace {
 
     fn left(&self) -> usize {
         self.options.prompt[..self.cursor]
-            .char_indices()
+            .grapheme_indices(true)
             .next_back()
             .map_or(0, |(i, _)| i)
     }
@@ -146,9 +157,9 @@ impl Workspace {
     fn right(&self) -> usize {
         self.cursor
             + self.options.prompt[self.cursor..]
-                .chars()
+                .graphemes(true)
                 .next()
-                .map_or(0, char::len_utf8)
+                .map_or(0, str::len)
     }
 
     fn key(&mut self, key: KeyEvent) -> Next {
@@ -242,7 +253,12 @@ impl Workspace {
             KeyCode::End => {
                 self.cursor += self.options.prompt[self.cursor..]
                     .find('\n')
-                    .unwrap_or(self.options.prompt.len() - self.cursor)
+                    .unwrap_or(self.options.prompt.len() - self.cursor);
+                if self.options.prompt[..self.cursor].ends_with('\r')
+                    && self.options.prompt[self.cursor..].starts_with('\n')
+                {
+                    self.cursor -= 1;
+                }
             }
             KeyCode::Backspace if self.cursor > 0 => {
                 let left = self.left();
@@ -418,180 +434,6 @@ fn edit_prompt(contents: &str) -> io::Result<String> {
     file.read()
 }
 
-/// Break at character boundaries and keep terminal control characters out
-/// of the rendered frame. The original prompt stays in Options.
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let mut used = 0;
-    for ch in text.chars() {
-        if ch == '\n' {
-            lines.push(String::new());
-            used = 0;
-            continue;
-        }
-        let ch = if ch == '\t' {
-            ' '
-        } else if ch.is_control() {
-            '�'
-        } else {
-            ch
-        };
-        let size = ch.width().unwrap_or(0);
-        if used + size > width {
-            lines.push(String::new());
-            used = 0;
-        }
-        lines.last_mut().unwrap().push(ch);
-        used += size;
-    }
-    lines
-}
-
-fn line(out: &mut Stdout, row: usize, text: &str, width: usize, accent: bool) -> io::Result<()> {
-    let clipped = wrap(text, width);
-    if accent {
-        queue!(out, SetForegroundColor(Color::Cyan))?;
-    }
-    queue!(out, MoveTo(1, row as u16), Print(&clipped[0]), ResetColor)
-}
-
-fn draw(out: &mut Stdout, app: &mut Workspace) -> io::Result<bool> {
-    let (columns, rows) = terminal::size()?;
-    let rows = usize::from(rows);
-    let width = usize::from(columns).saturating_sub(2);
-    queue!(out, Hide, MoveTo(0, 0), Clear(ClearType::All))?;
-    if width < 42 || rows < 16 {
-        queue!(out, Print("Resize terminal to 44 x 16. Esc quits."))?;
-        out.flush()?;
-        return Ok(false);
-    }
-
-    line(out, 1, "PREAGENT  /  TASK WORKSPACE", width, true)?;
-    let effort = app.options.effort.as_deref().unwrap_or("agent default");
-    let settings = format!("{} / effort: {effort}", app.options.agent.as_str());
-    line(out, 2, &settings, width, false)?;
-
-    if app.confirming {
-        line(out, 4, "REVIEW LAUNCH", width, true)?;
-        line(
-            out,
-            5,
-            "Agent provider may use a paid service.",
-            width,
-            false,
-        )?;
-        let preview = agent::invocation(&app.options).display();
-        let (first, last, total) = draw_preview(out, app, &preview, 7, rows - 9, width)?;
-        line(
-            out,
-            6,
-            &format!("Arguments: {first}-{last} / {total}"),
-            width,
-            false,
-        )?;
-        line(
-            out,
-            rows - 2,
-            "F6 Launch   Esc Back   PgUp/PgDn Preview",
-            width,
-            true,
-        )?;
-    } else {
-        line(out, 4, "TASK", width, true)?;
-        let composer_rows = (rows.saturating_sub(13) / 2).clamp(2, 8);
-        let mut marked = app.options.prompt.clone();
-        marked.insert(app.cursor, '▏');
-        let composer = wrap(&marked, width);
-        let cursor_row = wrap(&marked[..app.cursor + '▏'.len_utf8()], width).len() - 1;
-        let start = cursor_row.saturating_add(1).saturating_sub(composer_rows);
-        for (i, text) in composer.iter().skip(start).take(composer_rows).enumerate() {
-            line(out, 5 + i, text, width, false)?;
-        }
-        let result_row = 6 + composer_rows;
-        if let Some(decision) = &app.decision {
-            line(out, result_row, "ROUTING", width, true)?;
-            let heading = format!(
-                "{} / {} effort ({})",
-                decision.tier.as_str(),
-                decision.tier.suggested_effort(),
-                decision.tier_label()
-            );
-            line(out, result_row + 1, &heading, width, false)?;
-            let mut details = decision.review_guidance();
-            details.push_str(&decision.reasons.join("; "));
-            details.push_str("\n\n");
-            details.push_str(&crate::prompt_review::text(decision));
-            details.push_str("\n\nAgent arguments\n");
-            details.push_str(&agent::invocation(&app.options).display());
-            draw_preview(
-                out,
-                app,
-                &details,
-                result_row + 2,
-                rows.saturating_sub(result_row + 6),
-                width,
-            )?;
-        } else {
-            line(
-                out,
-                result_row,
-                "Enter analyzes your task locally.",
-                width,
-                false,
-            )?;
-        }
-        line(out, rows - 4, app.notice, width, true)?;
-        line(
-            out,
-            rows - 3,
-            "Enter Analyze  F4 Edit  Tab Agent",
-            width,
-            true,
-        )?;
-        line(
-            out,
-            rows - 2,
-            "F2 Effort  F3 Newline  F5 Review",
-            width,
-            true,
-        )?;
-        let footer = if app.decision.is_some() {
-            "PgUp/PgDn Details  Esc Quit"
-        } else {
-            "Esc Quit"
-        };
-        line(out, rows - 1, footer, width, false)?;
-    }
-    out.flush()?;
-    Ok(true)
-}
-
-fn draw_preview(
-    out: &mut Stdout,
-    app: &mut Workspace,
-    text: &str,
-    row: usize,
-    height: usize,
-    width: usize,
-) -> io::Result<(usize, usize, usize)> {
-    let lines = wrap(text, width);
-    app.preview_page = height.max(1);
-    app.preview_offset = app.preview_offset.min(lines.len().saturating_sub(height));
-    for (i, text) in lines
-        .iter()
-        .skip(app.preview_offset)
-        .take(height)
-        .enumerate()
-    {
-        line(out, row + i, text, width, false)?;
-    }
-    Ok((
-        app.preview_offset + 1,
-        (app.preview_offset + height).min(lines.len()),
-        lines.len(),
-    ))
-}
-
 pub fn interact(options: Options) -> io::Result<Option<Options>> {
     let mut screen = Screen::open()?;
     let mut app = Workspace::new(options.no_git);
@@ -686,7 +528,7 @@ mod tests {
         app.insert("\0");
         app.insert(&"a".repeat(MAX_PROMPT_BYTES as usize));
         assert_eq!(app.options.prompt, "中\n🦀");
-        assert_eq!(wrap("中\x1bX", 2), ["中", "�X"]);
+        assert_eq!(view::wrap("中\x1bX", 2), ["中", "�X"]);
     }
 
     #[cfg(windows)]
