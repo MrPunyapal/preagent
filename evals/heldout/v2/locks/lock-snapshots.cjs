@@ -50,14 +50,27 @@ function verify(copied=false,sourceRoot=null){
 }
 function materialize(sourceRoot){
   const result=verify(true,sourceRoot);
+  // Verify every existing destination before writing any missing snapshots.
+  // A rerun against committed, byte-identical snapshots is a no-op.
+  const missing=[];
   for(const e of catalog.repositories){
     const base=path.join(sourceRoot,e.artifact);
-    for(const [srcName,dest] of [[e.id+'-Cargo.lock',e.lockfile],[e.id+'.json',e.inventory]]){
+    for(const [srcName,dest,expected] of [[e.id+'-Cargo.lock',e.lockfile,e.lock_sha256],[e.id+'.json',e.inventory,e.inventory_sha256]]){
+      const source=path.join(base,srcName);
       const target=path.join(directory,dest);
-      fs.mkdirSync(path.dirname(target),{recursive:true});
-      if(fs.existsSync(target))throw Error('refusing to overwrite existing snapshot '+target);
-      fs.copyFileSync(path.join(base,srcName),target);
+      const stat=fs.lstatSync(target,{throwIfNoEntry:false});
+      if(stat){
+        if(!stat.isFile() || stat.size>1024*1024 || sha(fs.readFileSync(target))!==expected){
+          throw Error('refusing to overwrite existing snapshot '+target);
+        }
+      }else{
+        missing.push({source,target});
+      }
     }
+  }
+  for(const {source,target} of missing){
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    fs.copyFileSync(source,target,fs.constants.COPYFILE_EXCL);
   }
   verify(false);
   return result;
