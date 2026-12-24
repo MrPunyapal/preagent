@@ -109,8 +109,8 @@ COMMANDS
     route    Classify a prompt locally without calling an AI service.
     run      Start the selected coding agent with the ORIGINAL prompt.
     resume   Open a native session picker or resume a saved session.
-    auto     Automatically select a user-configured model/effort for a new or resumed native session.
-    delegates  Generate three native subagent definitions from the explicit auto policy.
+    auto     Select a configured model/effort; OpenCode native variants on new sessions.
+    delegates  Generate three Codex or Claude subagent definitions from the explicit auto policy.
     mcp      Serve local read-only routing and prompt review over stdio.
     eval     Score the built-in, labeled routing smoke corpus (no AI calls).
     doctor   Report installed agents and loopback Ollama availability.
@@ -271,8 +271,8 @@ pub fn help(topic: Option<&str>) -> &'static str {
         Some("heldout") => HELDOUT_HELP,
         Some("quickstart") => QUICKSTART,
         Some("tui") => TUI_HELP,
-        Some("delegates") => "USAGE\n    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nPreview or export three native subagent definitions. Never changes an installed agent configuration or overwrites an existing directory.",
-        Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. Use --session for an existing idle native Codex or Claude chat; no transcript or provider changes. Dry-run previews the exact native command.",
+        Some("delegates") => "USAGE\n    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nPreview or export three Codex or Claude subagent definitions. Never changes an installed agent configuration or overwrites an existing directory.",
+        Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. OpenCode accepts explicit same-provider model IDs with optional #variant instead of effort keys, only for a new native chat. Use --session for an existing idle native Codex or Claude chat; no transcripts read. Dry-run previews the exact native command.",
         Some("mcp") => "USAGE\n    preagent mcp\n\nRead-only stdio MCP server for use inside existing coding agents. No agent calls or files are accessed.",
         Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
     preagent auto --policy FILE [--session ID] [--dry-run] [--stdin|--prompt-file PATH] [<prompt>]

@@ -334,9 +334,16 @@ fn run_auto(mut options: Options, policy_file: &str, session: Option<&str>) -> E
     })();
     match result {
         Ok((tier, decision, invocation)) => {
-            let message = format!("Automatic policy: {} tier -> {} model {} / effort {} (configured provider unchanged)",
-                tier.as_str(), options.agent.as_str(), options.model.as_deref().unwrap_or("default"),
-                options.effort.as_deref().unwrap_or("default"));
+            let message = if options.agent == cli::Agent::OpenCode {
+                format!(
+                    "Automatic policy: {} tier -> opencode model {} (explicit same-provider policy; new native session)",
+                    tier.as_str(), options.model.as_deref().unwrap_or("default")
+                )
+            } else {
+                format!("Automatic policy: {} tier -> {} model {} / effort {} (configured provider unchanged)",
+                    tier.as_str(), options.agent.as_str(), options.model.as_deref().unwrap_or("default"),
+                    options.effort.as_deref().unwrap_or("default"))
+            };
             if options.dry_run {
                 println!("{}", decision.to_text());
                 println!("{message}");

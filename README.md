@@ -97,7 +97,7 @@ Install Rust 1.74+ and Cargo. Build and test with:
 
 ## Usage
 
-Automatically choose a configured model and effort **before** sending a new prompt. Use a single trusted policy file with your available models:
+Automatically choose a configured model and effort **before** sending a new prompt. For OpenCode, use native model variants instead of effort keys. Use a single trusted policy file with your available models:
 
 ```ini
 agent=codex
@@ -115,7 +115,12 @@ preagent auto --policy routing.preagent --session SESSION_ID --dry-run "Fix auth
 preagent delegates --policy routing.preagent --output preagent-agents
 ```
 
-Remove `--dry-run` to launch the native agent with the chosen model and effort. A session ID resumes that existing idle native chat with the original prompt. It does not intercept future prompts typed directly into the native UI. The user controls the provider, available models and billing. Uncertain low-tier tasks use the standard tier instead. [Read the configuration and in-chat delegation guide](docs/inside-agents.md).
+Remove `--dry-run` to launch the native agent with the chosen model and effort. A session ID resumes that existing idle Codex or Claude chat with the original prompt. It does not intercept future prompts typed directly into the native UI. The user controls the provider, available models and billing. Uncertain low-tier tasks use the standard tier instead. [Read the configuration and in-chat delegation guide](docs/inside-agents.md).
+
+For a new OpenCode session, supply all three model IDs from one provider with
+optional native variants (`provider/model#variant`) and no effort keys. Use
+`--dry-run` to review the selection; OpenCode policies do not support
+`--session` or `delegates`. See the [OpenCode policy example](docs/inside-agents.md#actual-automatic-switching-next-native-turn).
 
 Resume a prior native session without changing its provider or reading transcripts:
 

@@ -5,6 +5,33 @@ use crate::{
 };
 use std::{collections::BTreeMap, fs::File, io::Read};
 
+// OpenCode V2 accepts provider/model[#variant]. Restrict auto policies to
+// explicit, portable identifiers and never select a different provider.
+fn opencode_provider(value: &str) -> Option<&str> {
+    if value.len() > 256 {
+        return None;
+    }
+    let (reference, variant) = value
+        .split_once('#')
+        .map_or((value, None), |(r, v)| (r, Some(v)));
+    let portable = |part: &str, extra: &[u8]| {
+        part.as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
+    };
+    if variant.is_some_and(|v| !portable(v, b"._-")) {
+        return None;
+    }
+    let (provider, model) = reference.split_once('/')?;
+    if !portable(provider, b"._-") || !model.split('/').all(|p| portable(p, b"._:@+-")) {
+        return None;
+    }
+    Some(provider)
+}
+
 pub struct Policy {
     simple: Options,
     standard: Options,
@@ -60,11 +87,32 @@ impl Policy {
                 .ok_or_else(|| format!("auto policy missing {name}"))
         };
         let agent = get("agent")?;
-        if !matches!(agent, "codex" | "claude") {
-            return Err("automatic model and effort policy supports codex and claude".into());
+        if !matches!(agent, "codex" | "claude" | "opencode") {
+            return Err("automatic model policy supports codex, claude and opencode".into());
+        }
+        if agent == "opencode" {
+            let mut chosen_provider = None;
+            for tier in ["simple", "standard", "complex"] {
+                if fields.contains_key(format!("{tier}_effort").as_str()) {
+                    return Err("OpenCode auto policy uses native #variant, not effort keys".into());
+                }
+                let model = get(&format!("{tier}_model"))?;
+                let provider = opencode_provider(model).ok_or_else(|| {
+                    format!("{tier}_model must use explicit OpenCode provider/model[#variant]")
+                })?;
+                if chosen_provider.is_some_and(|previous| previous != provider) {
+                    return Err(
+                        "OpenCode auto policy requires the same provider in all tiers".into(),
+                    );
+                }
+                chosen_provider = Some(provider);
+            }
         }
         let tier = |name: &str| {
             let model = get(&format!("{name}_model"))?;
+            if agent == "opencode" {
+                return crate::preset::parse(&format!("agent={agent}\nmodel={model}\n"));
+            }
             if model.len() > 256
                 || !model
                     .bytes()
@@ -104,8 +152,11 @@ pub fn effective_tier(decision: &Decision) -> Tier {
 }
 
 impl Policy {
-    fn definitions(&self) -> Vec<(String, String)> {
-        [("simple",&self.simple),("standard",&self.standard),("complex",&self.complex)]
+    fn definitions(&self) -> Result<Vec<(String, String)>, String> {
+        if self.simple.agent == crate::cli::Agent::OpenCode {
+            return Err("delegates supports Codex and Claude policies only".into());
+        }
+        Ok([("simple",&self.simple),("standard",&self.standard),("complex",&self.complex)]
         .iter().map(|(tier,opts)| {
             let role=format!("preagent-{tier}");
             let model=opts.model.as_deref().expect("validated model");
@@ -116,10 +167,10 @@ impl Policy {
                 crate::cli::Agent::Claude => (format!("{role}.md"),format!("---\nname: {role}\ndescription: Preagent {tier} tier; use only when explicitly opted into routing\nmodel: \"{model}\"\neffort: \"{effort}\"\n---\n\n{instructions}\n")),
                 crate::cli::Agent::OpenCode => unreachable!("validated agent"),
             }
-        }).collect()
+        }).collect())
     }
     pub fn export(&self, output: Option<&str>) -> Result<String, String> {
-        let files = self.definitions();
+        let files = self.definitions()?;
         if let Some(path) = output {
             let root = std::path::Path::new(path);
             // create_dir requires a new final directory (never follow/overwrite an existing destination).
@@ -172,14 +223,76 @@ mod tests {
     #[test]
     fn generated_delegates_match_the_policy() {
         let p = Policy::parse(P).unwrap();
-        let files = p.definitions();
+        let files = p.definitions().unwrap();
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].0, "preagent-simple.toml");
         assert!(files[2].1.contains("model = \"large\""));
         assert!(files[2].1.contains("model_reasoning_effort = \"high\""));
         let c = Policy::parse(&P.replace("agent=codex", "agent=claude")).unwrap();
-        assert_eq!(c.definitions()[2].0, "preagent-complex.md");
-        assert!(c.definitions()[1].1.contains("effort: \"medium\""));
+        assert_eq!(c.definitions().unwrap()[2].0, "preagent-complex.md");
+        assert!(c.definitions().unwrap()[1].1.contains("effort: \"medium\""));
+    }
+    const OC: &str = "agent=opencode\nsimple_model=example/small#fast\nstandard_model=example/middle\ncomplex_model=example/vendor/large:local#deep\n";
+
+    #[test]
+    fn opencode_policy_selects_only_explicit_models_and_native_variants() {
+        let p = Policy::parse(OC).unwrap();
+        let ctx = crate::context::RepoContext::default();
+        for (task, model) in [
+            ("Fix a README typo", "example/small#fast"),
+            ("Add pagination to users API", "example/middle"),
+            (
+                "Fix authentication vulnerability",
+                "example/vendor/large:local#deep",
+            ),
+        ] {
+            let d = crate::router::classify(task, &ctx);
+            let chosen = p.select(&d).1;
+            assert_eq!(chosen.agent, crate::cli::Agent::OpenCode);
+            assert_eq!(chosen.model.as_deref(), Some(model));
+            assert!(chosen.effort.is_none());
+        }
+        let mut uncertain = crate::router::classify("Fix a README typo", &ctx);
+        uncertain.uncertain = true;
+        assert_eq!(
+            p.select(&uncertain).1.model.as_deref(),
+            Some("example/middle")
+        );
+        assert!(p.definitions().is_err());
+    }
+
+    #[test]
+    fn opencode_policy_rejects_ambiguous_or_mixed_provider_ids() {
+        for invalid in [
+            "small",
+            "example/",
+            "/small",
+            "example//small",
+            "example/small/",
+            "example/small#",
+            "example/small#one#two",
+            "example/small #fast",
+            "example/small#fast/extra",
+            "other/small",
+            "example/--help",
+            "example/small#-high",
+            "example/.*",
+            &format!("example/{}", "x".repeat(256)),
+        ] {
+            assert!(
+                Policy::parse(&OC.replace("example/small#fast", invalid)).is_err(),
+                "{invalid}"
+            );
+        }
+        for invalid in [
+            format!("{OC}simple_effort=low\n"),
+            format!("{OC}provider=example\n"),
+            format!("{OC}simple_model=example/other\n"),
+            OC.replace("complex_model=example/vendor/large:local#deep\n", ""),
+            OC.replace("agent=opencode", "agent=codex"),
+        ] {
+            assert!(Policy::parse(&invalid).is_err(), "{invalid}");
+        }
     }
     #[test]
     fn policy_never_invents_or_accepts_unsafe_options() {

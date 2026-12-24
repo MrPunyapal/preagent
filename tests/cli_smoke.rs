@@ -559,6 +559,35 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
         ]);
         assert_eq!(invalid.status.code(), Some(2));
     }
+    // New OpenCode auto session: use only the isolated native stub, no inference.
+    std::fs::write(&policy, "agent=opencode\nsimple_model=example/small#fast\nstandard_model=example/middle\ncomplex_model=example/large#deep\n").unwrap();
+    let task = "Fix authentication vulnerability\nwith \"quoted\" text";
+    let output = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args([
+            "auto",
+            "--policy",
+            policy.to_str().unwrap(),
+            "--no-git",
+            "--",
+            task,
+        ])
+        .env("PATH", &path)
+        .env("PREAGENT_TEST_EXIT", "37")
+        .current_dir(&scratch.0)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(37));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let args: Vec<_> = stdout.lines().filter(|s| s.starts_with("ARG ")).collect();
+    assert_eq!(
+        args,
+        ["mini", "--model", "example/large#deep", "--prompt", task]
+            .iter()
+            .map(|s| format!("ARG {s:?}"))
+            .collect::<Vec<_>>()
+    );
+
     let uncertain = "The worker occasionally runs twice. Find out why.";
     let prompts = [
         "  Fix \"登录\" 🦀\r\nsecond line & echo unsafe | %PATH% !x! $(whoami) `x` \\",
@@ -1188,6 +1217,93 @@ fn minimal_build_reports_mcp_feature_disabled() {
     assert!(String::from_utf8(out.stderr)
         .unwrap()
         .contains("--features mcp"));
+}
+
+#[test]
+fn opencode_auto_selects_native_variants_without_launching() {
+    let scratch = Scratch::new();
+    let policy = scratch.0.join("opencode.policy");
+    let valid = "agent=opencode\nsimple_model=example/small#fast\nstandard_model=example/middle\ncomplex_model=example/large#deep\n";
+    std::fs::write(&policy, valid).unwrap();
+    let file = policy.to_str().unwrap();
+    for (prompt, expected) in [
+        ("Fix a README typo", "example/small#fast"),
+        ("Add pagination to users API", "example/middle"),
+        ("Fix authentication vulnerability", "example/large#deep"),
+        (
+            "Fix a README typo and repair the worker crash",
+            "example/middle",
+        ),
+    ] {
+        let out = preagent(&["auto", "--policy", file, "--no-git", "--dry-run", prompt]);
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.contains(&format!("opencode model {expected}")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                r#"opencode "mini" "--model" "{expected}" "--prompt" "{prompt}""#
+            )),
+            "{text}"
+        );
+        assert!(text.contains("No agent was started"));
+    }
+    let out = preagent(&[
+        "auto",
+        "--policy",
+        file,
+        "--no-git",
+        "--dry-run",
+        "--",
+        "--help",
+    ]);
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains(r#""--prompt=--help""#));
+
+    let outdir = scratch.0.join("must-not-exist");
+    for args in [
+        vec![
+            "auto",
+            "--policy",
+            file,
+            "--session",
+            "existing",
+            "--dry-run",
+            "Fix README typo",
+        ],
+        vec![
+            "delegates",
+            "--policy",
+            file,
+            "--output",
+            outdir.to_str().unwrap(),
+        ],
+    ] {
+        let out = preagent(&args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(!outdir.exists());
+    }
+    std::fs::write(
+        &policy,
+        valid.replace("example/large#deep", "other/large#deep"),
+    )
+    .unwrap();
+    let out = preagent(&[
+        "auto",
+        "--policy",
+        file,
+        "--no-git",
+        "--dry-run",
+        "Fix authentication vulnerability",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("same provider"));
 }
 
 #[test]

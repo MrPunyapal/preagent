@@ -91,7 +91,7 @@ complex_model=YOUR_STRONG_MODEL
 complex_effort=high
 ```
 
-For Claude Code use `agent=claude` and its supported model IDs and efforts.
+For Claude Code use `agent=claude` and its supported model IDs and efforts. The following session-resume and delegation examples are for Codex and Claude.
 Preagent chooses the tier from the original prompt and optionally Git metadata;
 uncertain simple tasks are raised to standard. The deterministic risk tier is
 not an empirical model-capability or cost estimate. Do not route a risk tier
@@ -115,9 +115,29 @@ availability; validate the policy with the native agent first. A failed launch
 does not silently retry with another model. Codex [resume reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 and Claude [CLI reference](https://code.claude.com/docs/en/cli-reference).
 
+For OpenCode V2, use explicit model references from the same provider in all
+three tiers. These are placeholders; replace them with models and optional
+variants from your own available catalog:
+
+```ini
+agent=opencode
+simple_model=YOUR_PROVIDER/YOUR_SMALL_MODEL
+standard_model=YOUR_PROVIDER/YOUR_EVERYDAY_MODEL
+complex_model=YOUR_PROVIDER/YOUR_STRONG_MODEL#YOUR_VARIANT
+```
+
+Run `preagent auto --policy routing.preagent --dry-run "Fix README typo"`
+to preview a new OpenCode mini session. No separate effort keys are accepted.
+Preagent passes one exact model reference to `opencode mini --model`; the
+native agent resolves the model/variant and controls availability and charges.
+No cross-provider fallback is added by Preagent. OpenCode resume and
+delegate export are intentionally unsupported for this policy; this is
+not automatic switching inside an already-running chat. See the
+[OpenCode models reference](https://opencode.ai/docs/models/#variants).
+
 ## Optional delegation inside an existing chat
 
-Generate three matching subagent definitions without touching installed settings:
+Generate three matching Codex or Claude subagent definitions without touching installed settings:
 
 ```sh
 preagent delegates --policy routing.preagent
