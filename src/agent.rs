@@ -88,7 +88,12 @@ pub fn opencode_invocation(options: &Options) -> Invocation {
     if let Some(model) = &options.model {
         arguments.extend(["--model".to_string(), model.clone()]);
     }
-    arguments.extend(["--prompt".to_string(), options.prompt.clone()]);
+    // OpenCode parses a separate hyphen-leading value as a flag, even --help.
+    if options.prompt.starts_with('-') {
+        arguments.push(format!("--prompt={}", options.prompt));
+    } else {
+        arguments.extend(["--prompt".to_string(), options.prompt.clone()]);
+    }
     Invocation {
         executable: "opencode",
         arguments,
@@ -223,6 +228,21 @@ mod tests {
                 prompt.as_str()
             ]
         );
+    }
+
+    #[test]
+    fn opencode_keeps_flag_shaped_prompts_as_values() {
+        for prompt in ["--help", "--", "-h", "--server=example\r\n修正"] {
+            let options = Options {
+                agent: Agent::OpenCode,
+                prompt: prompt.into(),
+                ..Options::default()
+            };
+            assert_eq!(
+                invocation(&options).arguments,
+                ["mini".to_string(), format!("--prompt={prompt}")]
+            );
+        }
     }
 
     #[test]

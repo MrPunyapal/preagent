@@ -305,6 +305,26 @@ fn invalid_utf8_prompt_sources_fail_cleanly() {
 }
 
 #[test]
+fn opencode_dry_run_keeps_help_as_a_literal_prompt() {
+    let output = preagent(&[
+        "run",
+        "--agent",
+        "opencode",
+        "--no-git",
+        "--dry-run",
+        "--",
+        "--help",
+    ]);
+    assert!(output.status.success());
+    let preview = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        preview.contains("Agent arguments: opencode \"mini\" \"--prompt=--help\""),
+        "{preview}"
+    );
+    assert!(preview.contains("No agent was started."));
+}
+
+#[test]
 fn run_dry_run_does_not_need_codex_installed() {
     let output = preagent(&[
         "run",
@@ -575,7 +595,11 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
             let mut arguments = vec!["--model".to_string(), "test-model".to_string()];
             if agent == "opencode" {
                 arguments.insert(0, "mini".into());
-                arguments.push("--prompt".into());
+                if prompt.starts_with('-') {
+                    arguments.push(format!("--prompt={prompt}"));
+                } else {
+                    arguments.extend(["--prompt".into(), prompt.into()]);
+                }
             } else {
                 arguments.extend(if agent == "claude" {
                     vec!["--effort".into(), "high".into()]
@@ -583,8 +607,8 @@ fn native_agent_processes_preserve_arguments_cwd_stdio_and_exit_codes() {
                     vec!["-c".into(), "model_reasoning_effort=\"high\"".into()]
                 });
                 arguments.push("--".into());
+                arguments.push(prompt.into());
             }
-            arguments.push(prompt.into());
             let received: Vec<_> = stdout
                 .lines()
                 .filter(|line| line.starts_with("ARG "))
