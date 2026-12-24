@@ -256,6 +256,20 @@ mod tests {
         assert_eq!(result["result"]["resultType"], "complete");
     }
     #[test]
+    fn mixed_documentation_and_debugging_suggest_standard_delegate() {
+        let result = call(
+            &json!({"arguments":{"prompt":"Fix a README typo and repair the worker crash"}}),
+            false,
+        );
+        let report: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(report["routing_tier"], "standard");
+        assert_eq!(report["suggested_effort"], "medium");
+        assert_eq!(report["suggested_delegate"], "preagent-standard");
+        assert!(report["model_override"].is_null());
+        assert!(report["provider_override"].is_null());
+    }
+    #[test]
     fn malformed_and_untrusted_input_is_bounded() {
         let mut s = Server::default();
         assert_eq!(

@@ -178,8 +178,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
             "migrations",
             "migrate",
         ]);
-    let debugging = has(&[
-        "fix",
+    let explicit_fault = has(&[
         "bug",
         "bugs",
         "debug",
@@ -188,9 +187,8 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
         "errors",
         "crash",
         "regression",
-        "repair",
-        "resolve",
     ]);
+    let debugging = explicit_fault || has(&["fix", "repair", "resolve"]);
     let refactoring = has(&[
         "refactor",
         "refactoring",
@@ -245,6 +243,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
     };
     let trivial = docs
         && has(&["typo", "spelling", "whitespace", "readme"])
+        && !explicit_fault
         && !security
         && !architecture
         && !feature
@@ -489,6 +488,29 @@ mod tests {
     #[test]
     fn small_documentation_change_stays_simple() {
         assert_eq!(route("Fix typo in README").tier, Tier::Simple);
+    }
+
+    #[test]
+    fn mixed_documentation_and_debugging_keep_the_fault_tier() {
+        for prompt in [
+            "Repair the worker crash",
+            "Fix a README typo and repair the worker crash",
+            "Repair the worker crash and fix a README typo",
+            "Fix a typo and resolve the startup regression",
+            "Update the README and debug the worker",
+            "Fix a README typo and investigate the login error",
+        ] {
+            let decision = route(prompt);
+            assert_eq!(decision.tier, Tier::Standard, "{prompt}");
+            assert_eq!(decision.intent, Intent::Debugging, "{prompt}");
+        }
+        assert_eq!(
+            route("Fix a README typo and repair authentication").tier,
+            Tier::Complex
+        );
+        for prompt in ["Fix a README typo", "Correct spelling in the README"] {
+            assert_eq!(route(prompt).tier, Tier::Simple, "{prompt}");
+        }
     }
 
     #[test]

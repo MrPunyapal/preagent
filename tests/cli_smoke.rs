@@ -39,6 +39,37 @@ fn preagent(arguments: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn mixed_documentation_and_debugging_auto_preview_preserves_prompt() {
+    let scratch = Scratch::new();
+    let policy = scratch.0.join("routing.preagent");
+    std::fs::write(
+        &policy,
+        "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n",
+    )
+    .unwrap();
+    let prompt = "Fix a README typo and repair the worker crash";
+    let output = preagent(&[
+        "auto",
+        "--dry-run",
+        "--no-git",
+        "--policy",
+        policy.to_str().unwrap(),
+        prompt,
+    ]);
+    assert!(output.status.success());
+    let preview = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        preview.contains("standard tier -> codex model middle / effort medium"),
+        "{preview}"
+    );
+    assert!(preview
+        .lines()
+        .any(|line| line.starts_with("Agent arguments: ")
+            && line.ends_with(&format!(" \"--\" {prompt:?}"))));
+    assert!(preview.contains("No agent was started."));
+}
+
+#[test]
 fn tui_help_and_noninteractive_errors_are_actionable() {
     let help = preagent(&["tui", "--help"]);
     assert!(help.status.success());
