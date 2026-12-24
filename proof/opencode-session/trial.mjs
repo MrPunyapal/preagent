@@ -16,7 +16,14 @@ const hashes = {
   "session.mjs": "c889e83ef0fa8f3beeaeb0daeeae67a495f8484f1e85491c5238a331326b5ffc",
 }
 const sha = bytes => createHash("sha256").update(bytes).digest("hex")
+let stage = "preflight"
+const checkpoint = label => { stage = label; console.log("CHECKPOINT " + label) }
 const requireProof = ok => { if (!ok) throw new Error("trial check failed") }
+const safeFailure = error => {
+  const frames = [...String(error?.stack ?? "").matchAll(/trial\.mjs:(\d+):(\d+)/g)].slice(0, 3).map(m => m[1] + ":" + m[2])
+  const name = ["Error", "TypeError", "SyntaxError", "RangeError", "AbortError"].includes(error?.name) ? error.name : "other"
+  return "FAIL stage=" + stage + " type=" + name + (frames.length ? " frames=" + frames.join(",") : "")
+}
 const anchor = { providerID: "dummy", id: "base", variant: "medium" }
 const allowed = { simple: "dummy/fast#low", standard: "dummy/base#medium", complex: "dummy/strong#high" }
 const policyText = "agent=opencode\n" + Object.entries(allowed).map(([tier, model]) => tier + "_model=" + model + "\n").join("")
@@ -155,6 +162,7 @@ function apiFor(url, password) {
     req.end(body)
     const [res] = await response
     const raw = await bounded(res, 1024 * 1024)
+    if (!allowedStatus.includes(res.statusCode)) console.error("HTTP status=" + res.statusCode)
     requireProof(allowedStatus.includes(res.statusCode))
     return { status: res.statusCode, value: res.statusCode === 200 ? JSON.parse(raw) : undefined }
   }
@@ -166,12 +174,15 @@ export async function exercise({ api, provider, sessionID, scenario, work, tampe
   const checkSession = info => requireProof(info.id === sessionID && !info.parentID && !info.fork &&
     info.agent === "build" && isDeepStrictEqual(info.model, anchor) && isDeepStrictEqual(info.permissions, permissions))
   const verifyHost = async () => {
+    checkpoint("verify-plugins")
     const plugins = (await api("GET", "/api/plugin")).value.data
     requireProof(plugins.some(p => p.id === prefix && p.state.status === "active"))
+    checkpoint("verify-providers")
     const providers = (await api("GET", "/api/provider")).value.data
     requireProof(providers.length === 1 && providers[0].id === "dummy" &&
       providers[0].settings?.baseURL === provider.origin &&
       providers[0].package === "@opencode/ai/providers/openai/responses")
+    checkpoint("verify-models")
     const models = (await api("GET", "/api/model")).value.data
     requireProof(models.length === 3 && models.every(m => m.providerID === "dummy" && m.enabled &&
       m.variants.some(v => v.headers?.["x-variant"])))
@@ -179,6 +190,7 @@ export async function exercise({ api, provider, sessionID, scenario, work, tampe
     provider.check(0)
   }
   await verifyHost()
+  checkpoint("create-session")
   const created = (await api("POST", "/api/session", {
     id: sessionID, title: "Isolated routing proof", agent: "build", model: anchor, location: { directory: work }, permissions,
   })).value.data
@@ -196,11 +208,15 @@ export async function exercise({ api, provider, sessionID, scenario, work, tampe
     for (const item of prompts) {
       const id = "msg_" + randomUUID()
       ids.push(id)
+      checkpoint("admit-positive-turn-" + ids.length)
       provider.expect(item)
       const admitted = await send({ id, text: item.text, delivery: "steer", resume: true })
       requireProof(admitted.value.data.id === id)
+      checkpoint("await-positive-turn-" + ids.length)
       requireProof((await wait()).outcome === "succeeded")
+      checkpoint("inspect-positive-provider-" + ids.length)
       provider.check(ids.length)
+      checkpoint("inspect-stored-context-" + ids.length)
       const messages = (await api("GET", route + "/context")).value.data
       const users = messages.filter(m => m.type === "user")
       requireProof(users.length === ids.length && users.every((m, i) =>
@@ -223,6 +239,7 @@ export async function exercise({ api, provider, sessionID, scenario, work, tampe
     await verifyHost()
     checkSession(await session())
   }
+  checkpoint("negative-control-" + scenario)
   const result = await send(input, [200, 500])
   const info = await wait()
   requireProof(scenario === "queued" ? result.status === 500 : result.status === 200 && info.outcome === "failed")
@@ -245,7 +262,9 @@ function hostEnvironment(root, file, password) {
 }
 
 async function startHost(paths, password) {
+  checkpoint("verify-isolation-before-host")
   gate()
+  checkpoint("native-server-startup")
   const child = spawn(paths.opencode, ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"], {
     cwd: paths.work, env: hostEnvironment(paths.root, paths.file, password), windowsHide: true,
     shell: false, stdio: ["pipe", "pipe", "pipe"],
@@ -267,7 +286,21 @@ async function startHost(paths, password) {
       child.on("error", reject)
       child.stdin.on("error", reject)
       child.once("exit", reject)
-      child.stderr.resume()
+      const classes = new Set()
+      let stderrBytes = 0
+      child.stderr.on("data", chunk => {
+        stderrBytes += chunk.length
+        if (stderrBytes > 65536) return
+        const raw = chunk.toString("utf8")
+        for (const [label, regexp] of [
+          ["config", /config|validation|schema/i], ["plugin", /plugin|module|package/i],
+          ["network", /network|connect|address|port/i], ["database", /database|sqlite/i],
+          ["permission", /permission|denied/i], ["argument", /argument|unknown option|usage/i],
+        ]) if (regexp.test(raw)) classes.add(label)
+      })
+      child.once("close", (code, signal) => {
+        console.error("HOST exit=" + (Number.isInteger(code) ? code : "signal") + " stderr-bytes=" + stderrBytes + " categories=" + [...classes].sort().join(","))
+      })
       child.stdout.on("data", chunk => {
         if (greeting === undefined) return
         greeting += chunk.toString("utf8")
@@ -289,6 +322,7 @@ async function startHost(paths, password) {
 }
 
 async function trial(scenario) {
+  checkpoint("prepare-" + scenario)
   const root = join(lab, "run-" + randomUUID())
   const paths = {
     root, work: join(root, "work"), file: join(root, "proof.json"),
@@ -321,6 +355,7 @@ async function trial(scenario) {
   await writeFile(paths.policy, policyText, { flag: "wx" })
   const sessionID = "ses_" + randomUUID()
   const password = randomUUID()
+  checkpoint("dummy-listener-" + scenario)
   const provider = await fakeProvider()
   let host
   try {
@@ -346,7 +381,9 @@ async function trial(scenario) {
 }
 
 async function main() {
+  checkpoint("isolation-gate")
   gate()
+  checkpoint("verify-inputs")
   requireProof(await realpath(lab) === lab)
   const bin = join(lab, "bin")
   requireProof(await realpath(bin) === bin && isDeepStrictEqual((await readdir(bin)).sort(), Object.keys(hashes).sort()))
@@ -357,6 +394,7 @@ async function main() {
       sha(await readFile(file)) === digest)
   }
   // Extract just the verified member into a new local file inside the namespace.
+  checkpoint("extract-verified-host")
   const binary = execFileSync("/usr/bin/tar", ["-xOf", join(bin, "opencode-linux-x64.tar.gz"), "opencode"],
     { env: { PATH: "/usr/bin:/bin" }, maxBuffer: 512 * 1024 * 1024, timeout: 20000 })
   requireProof(binary.subarray(0, 4).equals(Buffer.from([127, 69, 76, 70])))
@@ -365,5 +403,5 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(() => { console.error("FAIL: isolation, startup, or trial assertion"); process.exitCode = 1 })
+  main().catch(error => { console.error(safeFailure(error)); process.exitCode = 1 })
 }
