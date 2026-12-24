@@ -345,10 +345,27 @@ fn run_auto(mut options: Options, policy_file: &str, session: Option<&str>) -> E
                     options.effort.as_deref().unwrap_or("default"))
             };
             if options.dry_run {
-                println!("{}", decision.to_text());
-                println!("{message}");
-                println!("Agent arguments: {}", invocation.display());
-                println!("No agent was started. Original prompt is unchanged.");
+                if options.json {
+                    let optional = |value: Option<&str>| {
+                        value.map(slm::json_quote).unwrap_or_else(|| "null".into())
+                    };
+                    // A machine caller only needs the validated selection. Avoid
+                    // echoing the prompt, native arguments, session ID, or repo data.
+                    println!(
+                        "{{\"schema\":1,\"tier\":{},\"uncertain\":{},\"agent\":{},\"model\":{},\"effort\":{},\"mode\":{},\"launched\":false}}",
+                        slm::json_quote(tier.as_str()),
+                        decision.uncertain,
+                        slm::json_quote(options.agent.as_str()),
+                        optional(options.model.as_deref()),
+                        optional(options.effort.as_deref()),
+                        slm::json_quote(if session.is_some() { "resume" } else { "new" })
+                    );
+                } else {
+                    println!("{}", decision.to_text());
+                    println!("{message}");
+                    println!("Agent arguments: {}", invocation.display());
+                    println!("No agent was started. Original prompt is unchanged.");
+                }
                 ExitCode::SUCCESS
             } else {
                 eprintln!("{message}");

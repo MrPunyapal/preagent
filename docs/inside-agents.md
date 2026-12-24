@@ -135,6 +135,37 @@ delegate export are intentionally unsupported for this policy; this is
 not automatic switching inside an already-running chat. See the
 [OpenCode models reference](https://opencode.ai/docs/models/#variants).
 
+On Windows, the npm installation of OpenCode V2 may put only `.cmd` and
+PowerShell shims on `PATH`. Preagent deliberately launches native `.exe`
+files instead. If you installed `@opencode/cli` through npm, verify and add
+its actual binary directory for the current PowerShell session only:
+
+```powershell
+$native = Join-Path (npm.cmd root -g) '@opencode\cli\bin'
+if (-not (Test-Path (Join-Path $native 'opencode.exe') -PathType Leaf)) { throw 'Native OpenCode executable not found' }
+$env:Path = "$native;$env:Path"
+preagent doctor
+```
+
+Use your own verified native binary location if you installed it elsewhere.
+This does not change global `PATH` or OpenCode configuration.
+
+### Machine-readable preview for local integrations
+
+```sh
+preagent auto --policy routing.preagent --dry-run --json --no-git --stdin
+```
+
+Supply the original prompt on standard input and close it. The JSON result
+has schema version `1`, the effective tier, uncertainty flag, agent, selected
+model, optional effort (null for OpenCode), mode (`new` or `resume`), and
+`launched: false`. It omits the prompt, session ID, repository metadata and
+native arguments. Invalid policies or options return nonzero status and no
+JSON result. `--json` requires `--dry-run`. This interface selects a policy
+locally; an integration must separately implement its host's explicit
+model-selection mechanism and respect the user's provider and permissions.
+Use the existing text dry run to inspect the exact native command.
+
 ## Optional delegation inside an existing chat
 
 Generate three matching Codex or Claude subagent definitions without touching installed settings:

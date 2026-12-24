@@ -94,7 +94,7 @@ USAGE
     preagent quickstart
     preagent tui [--no-git] [--preset FILE]
     preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
-    preagent auto --policy FILE [--session ID] [--dry-run] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--stdin|--prompt-file PATH] [<prompt>]
     preagent delegates --policy FILE [--output NEW_DIRECTORY]
     preagent help [command]
     preagent heldout list [--json]
@@ -122,7 +122,7 @@ COMMANDS
 
 OPTIONS
     --help, -h         Show global or command-specific help.
-    --json             Machine-readable route or evaluation output.
+    --json             Machine-readable route, auto preview or evaluation output.
     --verbose          Detailed local diagnostic guidance (doctor only).
     --stdin            Read an exact UTF-8 prompt from stdin (max 1 MiB).
     --prompt-file PATH Read an exact UTF-8 prompt from a file (max 1 MiB).
@@ -272,10 +272,10 @@ pub fn help(topic: Option<&str>) -> &'static str {
         Some("quickstart") => QUICKSTART,
         Some("tui") => TUI_HELP,
         Some("delegates") => "USAGE\n    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nPreview or export three Codex or Claude subagent definitions. Never changes an installed agent configuration or overwrites an existing directory.",
-        Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. OpenCode accepts explicit same-provider model IDs with optional #variant instead of effort keys, only for a new native chat. Use --session for an existing idle native Codex or Claude chat; no transcripts read. Dry-run previews the exact native command.",
+        Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. OpenCode accepts explicit same-provider model IDs with optional #variant instead of effort keys, only for a new native chat. Use --session for an existing idle native Codex or Claude chat; no transcripts read. Dry-run previews the native command; add --json for a selection-only JSON report without prompt or session ID (requires --dry-run).",
         Some("mcp") => "USAGE\n    preagent mcp\n\nRead-only stdio MCP server for use inside existing coding agents. No agent calls or files are accessed.",
         Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
-    preagent auto --policy FILE [--session ID] [--dry-run] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--stdin|--prompt-file PATH] [<prompt>]
     preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
         _ => HELP,
     }
@@ -490,7 +490,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 })?);
             }
             "--slm-always" if !is_run => options.slm_always = true,
-            "--json" if !is_run => options.json = true,
+            "--json" if !is_run || is_auto => options.json = true,
             "--review" if !is_run => options.review = true,
             "--preset" if is_run && preset.is_none() => {
                 preset = Some(next_value(&mut args, "--preset")?)
@@ -549,6 +549,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         return Err("a non-empty prompt is required".to_string());
     }
     if is_auto {
+        if options.json && !options.dry_run {
+            return Err("auto --json requires --dry-run; no agent was started".into());
+        }
         if explicit_agent_settings || preset.is_some() {
             return Err("auto uses only --policy for agent/model/effort settings".into());
         }

@@ -1220,6 +1220,106 @@ fn minimal_build_reports_mcp_feature_disabled() {
 }
 
 #[test]
+fn auto_json_is_dry_run_only_and_does_not_echo_prompt_or_session() {
+    let scratch = Scratch::new();
+    let policy = scratch.0.join("machine.policy");
+    std::fs::write(&policy, "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n").unwrap();
+    let path = policy.to_str().unwrap();
+    // Even a regression that accidentally attempts a launch must not find
+    // a real coding agent on the host.
+    let isolated = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_preagent"))
+            .args(args)
+            .env("PATH", &scratch.0)
+            .current_dir(&scratch.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let task = "Fix authentication vulnerability\nSYNTHETIC_PRIVATE_PROMPT";
+    let out = isolated(&[
+        "auto",
+        "--json",
+        "--dry-run",
+        "--no-git",
+        "--policy",
+        path,
+        "--session",
+        "SYNTHETIC_PRIVATE_SESSION",
+        task,
+    ]);
+    assert!(out.status.success());
+    assert!(out.stderr.is_empty());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        text.trim(),
+        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"codex","model":"large","effort":"high","mode":"resume","launched":false}"#
+    );
+    assert!(!text.contains("SYNTHETIC_PRIVATE"));
+
+    let uncertain = isolated(&[
+        "auto",
+        "--json",
+        "--dry-run",
+        "--no-git",
+        "--policy",
+        path,
+        "fix",
+    ]);
+    assert!(uncertain.status.success());
+    assert_eq!(
+        String::from_utf8(uncertain.stdout).unwrap().trim(),
+        r#"{"schema":1,"tier":"standard","uncertain":true,"agent":"codex","model":"middle","effort":"medium","mode":"new","launched":false}"#
+    );
+
+    let rejected = isolated(&["auto", "--json", "--policy", path, task]);
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8(rejected.stderr)
+        .unwrap()
+        .contains("requires --dry-run"));
+
+    // A caller can use stdin without ever exposing the prompt as an argument.
+    std::fs::write(&policy, "agent=opencode\nsimple_model=example/small#fast\nstandard_model=example/middle\ncomplex_model=example/large#deep\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_preagent"))
+        .args([
+            "auto",
+            "--json",
+            "--dry-run",
+            "--no-git",
+            "--policy",
+            path,
+            "--stdin",
+        ])
+        .env("PATH", &scratch.0)
+        .current_dir(&scratch.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(task.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(out.stderr.is_empty());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        text.trim(),
+        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"opencode","model":"example/large#deep","effort":null,"mode":"new","launched":false}"#
+    );
+
+    std::fs::write(&policy, "agent=opencode\nsimple_model=bad\n").unwrap();
+    let failed = isolated(&["auto", "--json", "--dry-run", "--policy", path, task]);
+    assert_eq!(failed.status.code(), Some(2));
+    assert!(failed.stdout.is_empty());
+}
+
+#[test]
 fn opencode_auto_selects_native_variants_without_launching() {
     let scratch = Scratch::new();
     let policy = scratch.0.join("opencode.policy");
