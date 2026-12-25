@@ -19,17 +19,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Verify exact reviewed parent and harness
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 677ccccfdaeed90afcdac8d467b2d2eb260a343f
-          test "$(git rev-parse HEAD^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
+          test "$(git rev-parse HEAD^)" = 8cf477c82a120eb92be24ef80950adeedff46132
+          test "$(git rev-parse HEAD^^)" = 677ccccfdaeed90afcdac8d467b2d2eb260a343f
+          test "$(git rev-parse HEAD^^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
           cd proof/opencode-session
           printf '%s\n' \
-            '5c16f011569111412b1d1ef7249980a721d2a4e0f229ba29d1db29e99ea863e2  trial.mjs' \
-            'fcd61aca44fae1e2a54e855b31eebd5d812a7c56bd99e09e841ad3308a4f6927  trial.test.mjs' \
+            '8c6c3a58fe24f8ac6efc4422584bae42557c90e50d1ec7145660c82e2ea373bf  trial.mjs' \
+            '8ec4da1ed1f91254bdc6c744c106f9bb5c35853e65cd41df6b2c5a89d91ddb84  trial.test.mjs' \
             'c889e83ef0fa8f3beeaeb0daeeae67a495f8484f1e85491c5238a331326b5ffc  bin/session.mjs' \
             'a9de3409c945f18f636ee14db2890c5594b5903f968c14e788e6f5df3ca257b3  run.sh' | sha256sum -c -
           node --test trial.test.mjs

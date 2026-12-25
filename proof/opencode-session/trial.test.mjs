@@ -1,9 +1,13 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { configFor, exercise, inspectRequest, verifyIsolation } from "./trial.mjs"
+import { configFor, exercise, inspectRequest, verifyIsolation, waitForPlugin } from "./trial.mjs"
 
 const origin = "http://127.0.0.1:12345"
 const sessionID = "ses_mock"
+const work = "/tmp/proof space & test/work"
+const local = { type: "local", path: "/tmp/proof space & test/plugin" }
+const target = { id: "preagent-session-proof", source: local, state: { status: "active" } }
+const unrelated = { id: "other", source: { type: "builtin" }, state: { status: "active" } }
 const paths = { plugin: "E:/lab/plugin", policy: "E:/lab/policy", preagent: "E:/lab/preagent.exe" }
 const clean = { host: "net:[10]", current: "net:[11]", uid: 1001, capabilities: true, noNewPrivs: true,
   links: [{ ifname: "lo", flags: ["UP", "LOOPBACK"] }], routes: [{ dev: "lo", dst: "127.0.0.0/8" }] }
@@ -52,6 +56,51 @@ test("dummy response requires exact model, variant, effort, prompt and authoriza
   assert.throws(() => inspectRequest("POST", "/responses", headers, body, undefined, []))
 })
 
+test("cold inventory waits for the exact local plugin, even with unrelated active entries", async () => {
+  let now = 0
+  const snapshots = [[], [unrelated], [unrelated, target]]
+  const api = async (method, path, _, __, signal) => {
+    assert.equal(method, "GET")
+    assert.equal(path, "/api/plugin?location[directory]=" + encodeURIComponent(work))
+    assert.ok(signal instanceof AbortSignal)
+    return { value: { location: { directory: work }, data: snapshots.shift() } }
+  }
+  await waitForPlugin(api, work, local.path, () => now, async ms => { now += ms })
+  assert.equal(now, 50)
+  assert.equal(snapshots.length, 0)
+})
+
+test("known failures, wrong source and late inventory fail without exposing server details", async () => {
+  const failed = { status: "failed", error: "private diagnostic" }
+  for (const data of [
+    [{ ...target, state: failed }], [{ source: local, state: failed }],
+    [{ ...target, source: unrelated.source }], [target, target],
+  ]) {
+    let reads = 0
+    await assert.rejects(waitForPlugin(async () => {
+      reads++
+      return { value: { location: { directory: work }, data } }
+    }, work, local.path), { message: "trial check failed" })
+    assert.equal(reads, 1)
+  }
+  let time = 0
+  await assert.rejects(waitForPlugin(async () => {
+    time = 5000
+    return { value: { location: { directory: work }, data: [target] } }
+  }, work, local.path, () => time))
+})
+
+test("unrelated inventory expires at five seconds without starting a session", async () => {
+  let now = 0
+  let reads = 0
+  await assert.rejects(waitForPlugin(async () => {
+    reads++
+    return { value: { location: { directory: work }, data: [unrelated] } }
+  }, work, local.path, () => now, async ms => { now += ms }), /deadline/)
+  assert.equal(now, 5000)
+  assert.equal(reads, 200)
+})
+
 function mock(scenario, fault) {
   const config = configFor(paths, sessionID, origin, scenario)
   let wanted, info, calls = 0, tampered = false, restarted = false, inbox = []
@@ -62,8 +111,14 @@ function mock(scenario, fault) {
   }
   const route = "/api/session/" + sessionID
   const api = async (method, path, payload) => {
-    const ok = data => ({ status: 200, value: { data } })
-    if (path === "/api/plugin") return ok([{ id: "preagent-session-proof", state: { status: "active" } }])
+    const ok = data => ({ status: 200, value: { data, location: { directory: work } } })
+    if (path.startsWith("/api/") && !path.startsWith("/api/session") && !path.startsWith("/api/experimental")) {
+      const url = new URL(path, origin)
+      assert.equal(url.searchParams.get("location[directory]"), work)
+      path = url.pathname
+      if (fault === path) return { value: { location: { directory: "/wrong" }, data: [] } }
+    }
+    if (path === "/api/plugin") return ok([target])
     if (path === "/api/provider") return ok([{ id: "dummy", ...config.providers.dummy }])
     if (path === "/api/model") return ok(Object.entries(config.providers.dummy.models).map(([id, model]) =>
       ({ ...model, id, providerID: "dummy", enabled: true })))
@@ -104,7 +159,7 @@ function mock(scenario, fault) {
     if (fault === "changed") history.at(-2).text = "modified"
     return ok({ id: payload.id })
   }
-  return { scenario, sessionID, provider, api, work: "E:/lab/work",
+  return { scenario, sessionID, provider, api, work, plugin: local.path,
     refusal: async () => scenario === "queued" ? "prompt" : "experimental.model.resolve",
     tamper: async () => { tampered = true }, restart: async () => { restarted = true; return api } }
 }
@@ -119,4 +174,18 @@ test("fallback, changed anchor and changed stored text invalidate the proof", as
   await assert.rejects(exercise(mock("two-turns", "anchor")))
   await assert.rejects(exercise(mock("two-turns", "changed")))
   await assert.rejects(exercise({ ...mock("queued"), refusal: async () => undefined }))
+})
+
+test("wrong location on any inventory read stops before session creation", async () => {
+  for (const name of ["plugin", "provider", "model"]) {
+    const f = mock("two-turns", "/api/" + name)
+    const api = f.api
+    let created = false
+    f.api = (...args) => {
+      if (args[0] === "POST") created = true
+      return api(...args)
+    }
+    await assert.rejects(exercise(f), { message: "trial check failed" })
+    assert.equal(created, false)
+  }
 })

@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile, copyFile, realpath, lstat, readdir, appendF
 import { join, resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
+import { setTimeout as sleep } from "node:timers/promises"
 
 const lab = dirname(fileURLToPath(import.meta.url))
 const prefix = "preagent-session-proof"
@@ -153,9 +154,9 @@ async function fakeProvider() {
 
 function apiFor(url, password) {
   requireProof(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/?$/.test(url))
-  return async (method, path, payload, allowedStatus = [200]) => {
+  return async (method, path, payload, allowedStatus = [200], signal = AbortSignal.timeout(12000)) => {
     const body = payload === undefined ? undefined : JSON.stringify(payload)
-    const req = request(new URL(path, url), { method, agent: false, signal: AbortSignal.timeout(12000),
+    const req = request(new URL(path, url), { method, agent: false, signal,
       headers: { authorization: "Basic " + Buffer.from("opencode:" + password).toString("base64"),
         "content-type": "application/json" } })
     const response = once(req, "response")
@@ -168,22 +169,47 @@ function apiFor(url, password) {
   }
 }
 
-export async function exercise({ api, provider, sessionID, scenario, work, tamper, restart, refusal }) {
+async function inventory(api, work, name, signal) {
+  const path = "/api/" + name + "?location[directory]=" + encodeURIComponent(work)
+  const { value } = await api("GET", path, undefined, [200], signal)
+  requireProof(value?.location?.directory === work && Array.isArray(value.data))
+  return value.data
+}
+
+export async function waitForPlugin(api, work, plugin, now = () => performance.now(), pause = sleep) {
+  const deadline = now() + 5000
+  const signal = AbortSignal.timeout(5000)
+  while (now() < deadline && !signal.aborted) {
+    const plugins = await inventory(api, work, "plugin", signal)
+    requireProof(now() < deadline && !signal.aborted)
+    const matches = plugins.filter(p => p.id === prefix ||
+      (p.source?.type === "local" && p.source.path === plugin))
+    if (matches.length) {
+      requireProof(matches.length === 1 && matches[0].id === prefix &&
+        matches[0].source?.type === "local" && matches[0].source.path === plugin &&
+        matches[0].state?.status === "active")
+      return
+    }
+    await pause(Math.min(25, Math.max(0, deadline - now())))
+  }
+  throw new Error("plugin readiness deadline")
+}
+
+export async function exercise({ api, provider, sessionID, scenario, work, plugin, tamper, restart, refusal }) {
   const route = "/api/session/" + sessionID
   const session = async () => (await api("GET", route)).value.data
   const checkSession = info => requireProof(info.id === sessionID && !info.parentID && !info.fork &&
     info.agent === "build" && isDeepStrictEqual(info.model, anchor) && isDeepStrictEqual(info.permissions, permissions))
   const verifyHost = async () => {
     checkpoint("verify-plugins")
-    const plugins = (await api("GET", "/api/plugin")).value.data
-    requireProof(plugins.some(p => p.id === prefix && p.state.status === "active"))
+    await waitForPlugin(api, work, plugin)
     checkpoint("verify-providers")
-    const providers = (await api("GET", "/api/provider")).value.data
+    const providers = await inventory(api, work, "provider")
     requireProof(providers.length === 1 && providers[0].id === "dummy" &&
       providers[0].settings?.baseURL === provider.origin &&
       providers[0].package === "@opencode/ai/providers/openai/responses")
     checkpoint("verify-models")
-    const models = (await api("GET", "/api/model")).value.data
+    const models = await inventory(api, work, "model")
     requireProof(models.length === 3 && models.every(m => m.providerID === "dummy" && m.enabled &&
       m.variants.some(v => v.headers?.["x-variant"])))
     requireProof(isDeepStrictEqual(models.map(m => m.id).sort(), ["base", "fast", "strong"]))
@@ -362,7 +388,7 @@ async function trial(scenario) {
     const config = configFor(paths, sessionID, provider.origin, scenario)
     await writeFile(paths.file, JSON.stringify(config), { flag: "wx" })
     host = await startHost(paths, password)
-    const count = await exercise({ api: host.api, provider, sessionID, scenario, work: paths.work,
+    const count = await exercise({ api: host.api, provider, sessionID, scenario, work: paths.work, plugin: paths.plugin,
       refusal: () => readFile(marker, "utf8"),
       tamper: () => appendFile(paths.policy, "# modified after activation\n"),
       restart: async () => {
