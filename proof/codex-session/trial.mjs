@@ -28,6 +28,27 @@ function diagnostic(label) {
   labels.set(error, label)
   return error
 }
+// Exact pinned v0.180.0 startup summaries only. Dynamic summaries may contain
+// paths and account data. Never emit the summary, details, path or range.
+function warningLabel(summary) {
+  switch (summary) {
+    case "Invalid configuration; using defaults.": return "config-invalid"
+    case "Error parsing rules; custom rules not applied.": return "config-rules"
+    case "Codex rebuilt its local database": return "config-db-recovery"
+    case "Codex could not find bubblewrap on PATH. " +
+      "Install bubblewrap with your OS package manager. " +
+      "See the sandbox prerequisites: " +
+      "https://developers.openai.com/codex/concepts/sandboxing#prerequisites. " +
+      "Codex will use the bundled bubblewrap in the meantime.": return "config-bwrap-missing"
+    case "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.":
+      return "config-bwrap-user-namespace"
+    case "Codex's Linux sandbox uses bubblewrap, which is not supported on WSL1 " +
+      "because WSL1 cannot create the required user namespaces. " +
+      "Use WSL2 for sandboxed shell commands.": return "config-bwrap-wsl1"
+    default: return "config-warning"
+  }
+}
+
 export const safeFailure = error => {
   const frame = [...String(error?.stack ?? "").matchAll(/trial\.mjs:(\d+):(\d+)/g)].slice(0, 3).map(m => m[1] + ":" + m[2])
   const name = ["Error", "TypeError", "SyntaxError", "RangeError", "AbortError"].includes(error?.name) ? error.name : "other"
@@ -159,6 +180,7 @@ export function rpc(send) {
     if (!record(p) || typeof msg.method !== "string" || "result" in msg || "error" in msg) {
       throw diagnostic("notification-envelope")
     }
+    if (msg.method === "configWarning") throw diagnostic(warningLabel(p.summary))
     // v0.180.0 finish_json_initialize sends this snapshot after the initialize
     // reply and before processing model/list. Never accept an enabled session.
     if (msg.method === "remoteControl/status/changed") {
@@ -193,7 +215,6 @@ export function rpc(send) {
       }
     } else {
       if (!active || p.threadId !== thread) {
-        if (msg.method === "configWarning") throw diagnostic("config-warning")
         if (msg.method === "account/updated") throw diagnostic("account-update")
         if (msg.method === "error") throw diagnostic("server-error")
         throw diagnostic("unexpected-notification")
@@ -232,7 +253,7 @@ export function rpc(send) {
     })
   }
 
-  async function run(cwd, select, providerWire) {
+  async function run(cwd, select, providerWire, startupOnly = false) {
     check(nextId === 1, "duplicate run")
     checkpoint("initialize")
     await request("initialize", { clientInfo: { name: "preagent_proof", version: "1" } })
@@ -250,6 +271,7 @@ export function rpc(send) {
         throw diagnostic("catalog-effort")
       }
     }
+    if (startupOnly) { done = true; return }
     checkpoint("create-ephemeral-thread")
     const start = await request("thread/start", {
       cwd, ephemeral: true, modelProvider: provider, model: fixtures[0].model,
@@ -398,22 +420,20 @@ async function proof() {
     let stderr = 0
     child.stderr.on("data", chunk => { if ((stderr += chunk.length) > 65536) fail() })
     client = rpc(msg => {
+      check(["initialize", "initialized", "model/list"].includes(msg.method), "startup-only RPC")
       const line = JSON.stringify(msg) + "\n"
       check(Buffer.byteLength(line) <= 8192 && child.stdin.write(line), "stdio write")
     })
     const feed = frames(client.receive)
     child.stdout.on("data", chunk => { try { feed(chunk) } catch (error) { fail(error) } })
     child.stdout.on("end", () => { try { feed.end() } catch (error) { fail(error) } })
-    const select = text => decode(execFileSync(preagent,
-      ["auto", "--policy", policyPath, "--json", "--dry-run", "--no-git", "--stdin"],
-      { cwd, env, input: Buffer.from(text), maxBuffer: 8192, timeout: 3000, killSignal: "SIGKILL" }))
-    await client.run(cwd, select, mock)
+    await client.run(cwd, () => { throw diagnostic("unexpected-selection") }, mock, true)
     checkpoint("clean-shutdown")
     stopped = true
     child.stdin.end()
     check(await closed === 0, "host shutdown")
     client.verify()
-    mock.verify(2)
+    mock.verify(0)
   }
   await bounded(() => Promise.race([failure, run()]), async () => {
     if (!stopped) client?.fail()
@@ -424,7 +444,7 @@ async function proof() {
     await drained
   })
   check(!rejected, "late failure")
-  console.log("PASS two turns, one thread, exact prompts, model and effort, zero tool calls")
+  console.log("PASS startup-only, zero thread starts, zero prompts, zero provider requests")
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

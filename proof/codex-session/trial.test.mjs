@@ -19,7 +19,7 @@ const requestBody = i => ({
 })
 const post = (mock, body, headers = {}) => mock.accept("POST", "/v1/responses", headers, body)
 
-function harness({ alter = () => {}, choose = select, idleFirst = false, framed = false } = {}) {
+function harness({ alter = () => {}, choose = select, idleFirst = false, framed = false, startupOnly = false } = {}) {
   const calls = [], mock = wire()
   let index = 0
   const threadId = "exact-thread"
@@ -62,7 +62,7 @@ function harness({ alter = () => {}, choose = select, idleFirst = false, framed 
     else for (const event of events) client.receive(event)
   })
   const feed = frames(client.receive)
-  return { calls, run: () => client.run("/lab", choose, mock), verify: client.verify }
+  return { calls, run: () => client.run("/lab", choose, mock, startupOnly), verify: client.verify }
 }
 
 for (const idleFirst of [false, true]) {
@@ -298,4 +298,46 @@ test("frame diagnostics distinguish UTF-8, JSON, size and truncation", () => {
       return output.includes("reason=" + reason) && !output.includes("PRIVATE")
     })
   }
+})
+
+test("pinned warning labels are exact, fatal and never leak warning contents", async () => {
+  const secret = "PRIVATE-DATA"
+  const missing = "Codex could not find bubblewrap on PATH. Install bubblewrap with your OS package manager. " +
+    "See the sandbox prerequisites: https://developers.openai.com/codex/concepts/sandboxing#prerequisites. " +
+    "Codex will use the bundled bubblewrap in the meantime."
+  for (const [summary, reason] of [
+    [missing, "config-bwrap-missing"],
+    ["Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.",
+      "config-bwrap-user-namespace"],
+    ["Codex's Linux sandbox uses bubblewrap, which is not supported on WSL1 because WSL1 cannot " +
+      "create the required user namespaces. Use WSL2 for sandboxed shell commands.", "config-bwrap-wsl1"],
+    ["Invalid configuration; using defaults.", "config-invalid"],
+    ["Error parsing rules; custom rules not applied.", "config-rules"],
+    ["Codex rebuilt its local database", "config-db-recovery"],
+    [missing + secret, "config-warning"],
+    [secret, "config-warning"],
+    [null, "config-warning"],
+    [{ text: secret }, "config-warning"],
+  ]) {
+    const { run, calls } = harness({ framed: true, alter: (msg, events) => {
+      if (msg.method === "model/list") events.unshift({
+        method: "configWarning", params: { summary, details: secret, path: secret, range: { text: secret } },
+      })
+    } })
+    await assert.rejects(run, error => {
+      const result = safeFailure(error)
+      assert.equal(result.match(/reason=(\S+)/)?.[1], reason)
+      assert.ok(!result.includes(secret) && !result.includes("Codex"))
+      return true
+    })
+    assert.ok(!calls.some(c => c.method === "thread/start" || c.method === "turn/start"))
+  }
+})
+
+test("startup-only diagnostic never selects or creates a thread", async () => {
+  const { run, calls, verify } = harness({ startupOnly: true,
+    choose: () => { throw new Error("must not select") } })
+  await run()
+  verify()
+  assert.deepEqual(calls.map(x => x.method), ["initialize", "initialized", "model/list"])
 })

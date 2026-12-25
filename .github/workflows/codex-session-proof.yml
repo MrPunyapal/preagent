@@ -1,4 +1,4 @@
-name: Isolated Codex app-server proof
+name: Isolated Codex startup-only diagnostic
 on:
   push:
     branches: [proof/codex-session-0-180-0]
@@ -16,17 +16,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Verify exact parent and harness
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = ccd88364462a24674cd6089b8d0392e801cac313
-          test "$(git rev-parse HEAD^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
+          test "$(git rev-parse HEAD^)" = df3e002b9bf998f028d28bcb74dae8a29b99ec73
+          test "$(git rev-parse HEAD^^)" = ccd88364462a24674cd6089b8d0392e801cac313
+          test "$(git rev-parse HEAD^^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
           cd proof/codex-session
           printf '%s\n' \
-            'f8b91e00286f1c041dad684801a8b946fda4bd9d1ec6a71694cd0d53df737896  trial.mjs' \
-            '086d615502e765869df7453fe4d37e2b50300208e3548c7f7d10d0a6e8260d69  trial.test.mjs' \
+            '5dbf670464402c909fe3dcf05ce7bdddd6014248e5c619739f43219aa5a762c4  trial.mjs' \
+            'dce54ef6a3c4c767017c00b904f256d751900109b88c56b9c7930f5dc5a9dc98  trial.test.mjs' \
             '078de7f081c38510a5ac78d4bfa9015f6fc93c60d1ec932828772b3d733bc2ba  run.sh' \
             '6a98fb16b3c1703eb159be462a4861c09e758f384770a65a1f009581725a925d  README.md' | sha256sum -c -
           node --test trial.test.mjs
@@ -55,7 +56,7 @@ jobs:
             '5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008  codex.tar.gz' | sha256sum -c -
           test "$(wc -c < codex.tar.gz)" = 127284127
           test "$(tar -tzf codex.tar.gz)" = codex-x86_64-unknown-linux-musl
-      - name: Run once with isolated network and PID namespaces
+      - name: Run startup-only once with isolated network and PID namespaces
         shell: bash
         run: |
           set -euo pipefail
