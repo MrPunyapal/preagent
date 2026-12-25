@@ -73,6 +73,12 @@ jobs:
           node scripts/release-check.cjs tag "$GITHUB_REF_NAME"
       - name: Build
         run: cargo build --release --locked
+      - name: Test experimental OpenCode plugin (no host or model)
+        shell: bash
+        run: |
+          exe=target/release/preagent
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then exe=target/release/preagent.exe; fi
+          PREAGENT_PROOF_EXE="$exe" node --test integrations/opencode/session.test.mjs
       - name: Smoke-test native release binary
         shell: bash
         run: |

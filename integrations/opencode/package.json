@@ -1,0 +1,8 @@
+{
+  "name": "preagent-session-proof",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./session.mjs"
+  }
+}
