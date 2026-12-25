@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { bounded, checkIsolation, frames, rpc, wire } from "./trial.mjs"
+import { bounded, checkIsolation, frames, rpc, safeFailure, wire } from "./trial.mjs"
 
 const prompts = ["Fix a README typo", 'Fix authentication vulnerability\r\nKeep "権限" unchanged & verify.']
 const models = ["gpt-6.2-sol", "gpt-6.2-astra"]
@@ -19,7 +19,7 @@ const requestBody = i => ({
 })
 const post = (mock, body, headers = {}) => mock.accept("POST", "/v1/responses", headers, body)
 
-function harness({ alter = () => {}, choose = select, idleFirst = false } = {}) {
+function harness({ alter = () => {}, choose = select, idleFirst = false, framed = false } = {}) {
   const calls = [], mock = wire()
   let index = 0
   const threadId = "exact-thread"
@@ -58,8 +58,10 @@ function harness({ alter = () => {}, choose = select, idleFirst = false } = {}) 
       default: throw new Error("unexpected request")
     }
     alter(msg, events)
-    for (const event of events) client.receive(event)
+    if (framed) feed(Buffer.from(events.map(event => JSON.stringify(event) + "\n").join("")))
+    else for (const event of events) client.receive(event)
   })
+  const feed = frames(client.receive)
   return { calls, run: () => client.run("/lab", choose, mock), verify: client.verify }
 }
 
@@ -200,7 +202,7 @@ test("partial UTF-8, combined JSONL, malformed, oversized and truncated input", 
   }
   feed.end()
   feed(Buffer.from('{"partial":'))
-  assert.throws(() => feed.end(), /truncated/)
+  assert.throws(() => feed.end(), e => safeFailure(e).includes("reason=frame-truncated"))
   assert.equal(actual.length, 2)
 })
 
@@ -217,4 +219,83 @@ test("namespace gate denies inherited privileges or a route out", () => {
     { status: facts.status.replace("CapEff: 0000", "CapEff: 0001") },
     { status: facts.status.replace("NoNewPrivs: 1", "NoNewPrivs: 0") },
   ]) assert.throws(() => checkIsolation({ ...facts, ...change }))
+})
+
+const startup = {
+  method: "remoteControl/status/changed", emittedAtMs: 1234,
+  params: { status: "disabled", installationId: "local", serverName: "test", environmentId: null },
+}
+
+test("pinned stdio startup snapshot may share either JSONL chunk", async () => {
+  for (const method of ["initialize", "model/list"]) {
+    const { run, verify } = harness({ framed: true, alter: (msg, events) => {
+      if (msg.method === method) events.splice(method === "initialize" ? 1 : 0, 0, startup)
+    } })
+    await run()
+    verify()
+  }
+})
+
+test("only one disabled startup snapshot with no remote identity is accepted", async () => {
+  const changed = params => ({ ...startup, params: { ...startup.params, ...params } })
+  for (const [method, position, notifications] of [
+    ["initialize", 0, [startup]],
+    ["model/list", 0, [startup, startup]],
+    ["model/list", 1, [startup]],
+    ["thread/start", 0, [startup]],
+    ...["connected", "connecting", "errored", "unknown"].map(status =>
+      ["model/list", 0, [changed({ status })]]),
+    ["model/list", 0, [changed({ installationId: "" })]],
+    ["model/list", 0, [changed({ serverName: null })]],
+    ["model/list", 0, [changed({ environmentId: "remote" })]],
+    ["model/list", 0, [changed({ extra: true })]],
+  ]) {
+    const { run, calls } = harness({ framed: true, alter: (msg, events) => {
+      if (msg.method === method) events.splice(position, 0, ...notifications)
+    } })
+    await assert.rejects(run, e => safeFailure(e).includes("reason=remote-control-status"))
+    assert.ok(!calls.some(c => c.method === "turn/start"))
+  }
+})
+
+test("catalog errors and unexpected frames produce only safe labels", async () => {
+  const secret = "PRIVATE-ID-AND-TEXT"
+  for (const [event, expected] of [
+    [{ id: 2, error: { code: -32602, message: secret } }, "rpc-error-32602"],
+    [{ id: 2, error: { code: -987654, data: secret } }, "rpc-error-other"],
+    [{ id: secret, result: {} }, "rpc-id"],
+    [{ id: 2, result: {}, error: {} }, "rpc-result"],
+    [{ method: secret, params: { text: secret } }, "unexpected-notification"],
+    [{ method: "account/updated", params: { authMode: secret } }, "account-update"],
+    [{ method: "configWarning", params: { message: secret } }, "config-warning"],
+    [{ id: secret, method: "item/commandExecution/requestApproval", params: {} }, "server-request"],
+    [{ id: 2, result: { data: [] } }, "catalog-model"],
+    [null, "rpc-envelope"],
+  ]) {
+    const { run, calls } = harness({ framed: true, alter: (msg, events) => {
+      if (msg.method === "model/list") events[0] = event
+    } })
+    await assert.rejects(run, e => {
+      const output = safeFailure(e)
+      assert.ok(output.includes("reason=" + expected))
+      assert.ok(!output.includes(secret) && !output.includes("987654"))
+      return true
+    })
+    assert.ok(!calls.some(c => c.method === "thread/start"))
+  }
+})
+
+test("frame diagnostics distinguish UTF-8, JSON, size and truncation", () => {
+  for (const [bytes, reason] of [
+    [Buffer.from([255, 10]), "frame-utf8"],
+    [Buffer.from("PRIVATE\n"), "frame-json"],
+    [Buffer.alloc(262145), "frame-size"],
+    [Buffer.from("PRIVATE"), "frame-truncated"],
+  ]) {
+    const feed = frames(() => {})
+    assert.throws(() => { feed(bytes); feed.end() }, e => {
+      const output = safeFailure(e)
+      return output.includes("reason=" + reason) && !output.includes("PRIVATE")
+    })
+  }
 })

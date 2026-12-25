@@ -16,16 +16,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Verify exact parent and harness
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
+          test "$(git rev-parse HEAD^)" = ccd88364462a24674cd6089b8d0392e801cac313
+          test "$(git rev-parse HEAD^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
           cd proof/codex-session
           printf '%s\n' \
-            'b99cdd2c13eb635fa8516dfc5cd932ebd7c01f645fbfad558c6635520a2dd9cd  trial.mjs' \
-            'dd7c14349c36110d99e6a9a1e739008acd686a2a45fb3f140dc24597a8586dd4  trial.test.mjs' \
+            'f8b91e00286f1c041dad684801a8b946fda4bd9d1ec6a71694cd0d53df737896  trial.mjs' \
+            '086d615502e765869df7453fe4d37e2b50300208e3548c7f7d10d0a6e8260d69  trial.test.mjs' \
             '078de7f081c38510a5ac78d4bfa9015f6fc93c60d1ec932828772b3d733bc2ba  run.sh' \
             '6a98fb16b3c1703eb159be462a4861c09e758f384770a65a1f009581725a925d  README.md' | sha256sum -c -
           node --test trial.test.mjs

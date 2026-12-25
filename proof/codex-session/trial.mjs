@@ -20,10 +20,19 @@ const policy = [
 let stage = "prepare"
 const checkpoint = value => { stage = value; console.log("CHECKPOINT " + value) }
 const check = (ok, stage) => { if (!ok) throw new Error(stage) }
-const safeFailure = error => {
+// Only locally assigned labels can reach the public diagnostic. Never log a
+// server method, request ID, error message, payload or identifier verbatim.
+const labels = new WeakMap()
+function diagnostic(label) {
+  const error = new Error("proof failed")
+  labels.set(error, label)
+  return error
+}
+export const safeFailure = error => {
   const frame = [...String(error?.stack ?? "").matchAll(/trial\.mjs:(\d+):(\d+)/g)].slice(0, 3).map(m => m[1] + ":" + m[2])
   const name = ["Error", "TypeError", "SyntaxError", "RangeError", "AbortError"].includes(error?.name) ? error.name : "other"
-  return "FAIL stage=" + stage + " type=" + name + (frame.length ? " frames=" + frame.join(",") : "")
+  const label = labels.get(error)
+  return "FAIL stage=" + stage + " type=" + name + (label ? " reason=" + label : "") + (frame.length ? " frames=" + frame.join(",") : "")
 }
 const record = value => value && typeof value === "object" && !Array.isArray(value)
 const validId = id => typeof id === "string" && id.trim().length > 0
@@ -92,36 +101,48 @@ export function frames(receive) {
   let buffered = Buffer.alloc(0), total = 0
   const feed = chunk => {
     total += chunk.length
-    check(total <= 4 * 1024 * 1024, "stdout limit")
+    if (total > 4 * 1024 * 1024) throw diagnostic("stdout-limit")
     buffered = Buffer.concat([buffered, chunk])
     let end
     while ((end = buffered.indexOf(10)) !== -1) {
-      check(end > 0 && end <= 256 * 1024, "frame size")
-      receive(decode(buffered.subarray(0, end)))
+      if (end === 0 || end > 256 * 1024) throw diagnostic("frame-size")
+      let message
+      try { message = decode(buffered.subarray(0, end)) }
+      catch (error) {
+        throw diagnostic(error instanceof SyntaxError ? "frame-json" : "frame-utf8")
+      }
+      receive(message)
       buffered = buffered.subarray(end + 1)
     }
-    check(buffered.length <= 256 * 1024, "partial frame")
+    if (buffered.length > 256 * 1024) throw diagnostic("frame-size")
   }
-  feed.end = () => check(buffered.length === 0, "truncated frame")
+  feed.end = () => { if (buffered.length) throw diagnostic("frame-truncated") }
   return feed
 }
 
 export function rpc(send) {
   let nextId = 1, awaiting, active, thread, failed, done = false
   const seen = new Set()
-  function fail() {
-    failed = new Error("proof failed")
+  let disabledStatus = false
+  function fail(error) {
+    failed ??= labels.has(error) ? error : diagnostic("rpc-state")
     awaiting?.reject(failed)
     active?.reject(failed)
   }
   function receive(msg) {
-    try { dispatch(msg) } catch (error) { fail(); throw error }
+    try { dispatch(msg) } catch (error) { fail(error); throw failed }
   }
   function dispatch(msg) {
-    check(!failed && record(msg), "RPC envelope")
+    if (failed || !record(msg)) throw diagnostic("rpc-envelope")
     if ("id" in msg) {
-      check(awaiting && msg.id === awaiting.id && record(msg.result) &&
-        !("method" in msg || "error" in msg), "RPC response")
+      if ("method" in msg) throw diagnostic("server-request")
+      if (!awaiting || msg.id !== awaiting.id) throw diagnostic("rpc-id")
+      if ("error" in msg && !("result" in msg) && record(msg.error)) {
+        const code = msg.error.code
+        const known = [-32700, -32600, -32601, -32602, -32603, -32000]
+        throw diagnostic(known.includes(code) ? "rpc-error-" + String(-code) : "rpc-error-other")
+      }
+      if (!record(msg.result) || "error" in msg) throw diagnostic("rpc-result")
       if (active) {
         const turn = msg.result.turn
         check(validId(turn?.id) && turn.status === "inProgress" && turn.error == null &&
@@ -135,7 +156,21 @@ export function rpc(send) {
       return
     }
     const p = msg.params
-    check(record(p) && !("result" in msg || "error" in msg), "notification")
+    if (!record(p) || typeof msg.method !== "string" || "result" in msg || "error" in msg) {
+      throw diagnostic("notification-envelope")
+    }
+    // v0.180.0 finish_json_initialize sends this snapshot after the initialize
+    // reply and before processing model/list. Never accept an enabled session.
+    if (msg.method === "remoteControl/status/changed") {
+      const opening = (nextId === 2 && !awaiting) || (nextId === 3 && awaiting?.id === 2)
+      if (!opening || disabledStatus || p.status !== "disabled" || p.environmentId != null ||
+          !validId(p.installationId) || !validId(p.serverName) ||
+          !Object.keys(p).every(k => ["status", "installationId", "serverName", "environmentId"].includes(k))) {
+        throw diagnostic("remote-control-status")
+      }
+      disabledStatus = true
+      return
+    }
     if (msg.method === "thread/started") {
       check(!active && !done && validId(p.thread?.id) && (!thread || thread === p.thread.id),
         "thread notification")
@@ -157,7 +192,12 @@ export function rpc(send) {
         active.idle = true
       }
     } else {
-      check(active && p.threadId === thread, "turn notification")
+      if (!active || p.threadId !== thread) {
+        if (msg.method === "configWarning") throw diagnostic("config-warning")
+        if (msg.method === "account/updated") throw diagnostic("account-update")
+        if (msg.method === "error") throw diagnostic("server-error")
+        throw diagnostic("unexpected-notification")
+      }
       if (msg.method === "turn/started" || msg.method === "turn/completed") {
         const started = msg.method === "turn/started"
         check(validId(p.turn?.id) && p.turn.status === (started ? "inProgress" : "completed") &&
@@ -183,7 +223,8 @@ export function rpc(send) {
   }
 
   function request(method, params) {
-    check(!failed && !awaiting && !done, "RPC state")
+    if (failed) throw failed
+    check(!awaiting && !done, "RPC state")
     const id = nextId++
     return new Promise((resolve, reject) => {
       awaiting = { id, resolve, reject }
@@ -195,14 +236,19 @@ export function rpc(send) {
     check(nextId === 1, "duplicate run")
     checkpoint("initialize")
     await request("initialize", { clientInfo: { name: "preagent_proof", version: "1" } })
+    if (failed) throw failed
     send({ method: "initialized" })
     checkpoint("verify-catalog")
     const catalog = await request("model/list", { modelProvider: provider, limit: 100 })
-    check(Array.isArray(catalog.data) && catalog.nextCursor == null, "catalog")
+    if (failed) throw failed
+    if (!Array.isArray(catalog.data) || catalog.nextCursor != null) throw diagnostic("catalog-shape")
     for (const entry of fixtures) {
       const models = catalog.data.filter(m => m.model === entry.model && !m.hidden)
-      check(models.length === 1 && models[0].supportedReasoningEfforts.some(
-        e => e.reasoningEffort === entry.effort), "capability")
+      if (models.length !== 1) throw diagnostic("catalog-model")
+      if (!Array.isArray(models[0].supportedReasoningEfforts) ||
+          !models[0].supportedReasoningEfforts.some(e => e?.reasoningEffort === entry.effort)) {
+        throw diagnostic("catalog-effort")
+      }
     }
     checkpoint("create-ephemeral-thread")
     const start = await request("thread/start", {
@@ -305,7 +351,12 @@ async function proof() {
   const mock = wire()
   let child, closed, stopped = false, fatal, client, rejected = false
   const failure = new Promise((_, reject) => { fatal = reject })
-  const fail = () => { rejected = true; client?.fail(); fatal(new Error("transport")) }
+  const fail = error => {
+    rejected = true
+    const reason = labels.has(error) ? error : diagnostic("transport")
+    client?.fail(reason)
+    fatal(reason)
+  }
   const server = createServer({ maxHeaderSize: 16384, requestTimeout: 5000 }, async (req, res) => {
     try {
       check(req.socket.remoteAddress === "127.0.0.1" && req.headers.host ===
@@ -351,8 +402,8 @@ async function proof() {
       check(Buffer.byteLength(line) <= 8192 && child.stdin.write(line), "stdio write")
     })
     const feed = frames(client.receive)
-    child.stdout.on("data", chunk => { try { feed(chunk) } catch { fail() } })
-    child.stdout.on("end", () => { try { feed.end() } catch { fail() } })
+    child.stdout.on("data", chunk => { try { feed(chunk) } catch (error) { fail(error) } })
+    child.stdout.on("end", () => { try { feed.end() } catch (error) { fail(error) } })
     const select = text => decode(execFileSync(preagent,
       ["auto", "--policy", policyPath, "--json", "--dry-run", "--no-git", "--stdin"],
       { cwd, env, input: Buffer.from(text), maxBuffer: 8192, timeout: 3000, killSignal: "SIGKILL" }))
