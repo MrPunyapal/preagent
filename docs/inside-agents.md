@@ -166,6 +166,10 @@ locally; an integration must separately implement its host's explicit
 model-selection mechanism and respect the user's provider and permissions.
 Use the existing text dry run to inspect the exact native command.
 
+For a separate, explicitly enabled experiment with per-request routing in
+one fresh OpenCode 2.4.1 session, see the [local server plugin](../integrations/opencode/README.md).
+It requires the machine-readable preview above. The MCP tool remains advisory.
+
 ## Optional delegation inside an existing chat
 
 Generate three matching Codex or Claude subagent definitions without touching installed settings:

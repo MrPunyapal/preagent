@@ -1,0 +1,169 @@
+# Experimental OpenCode 2.4.1 session routing
+
+This optional server plugin selects a model and native variant for each eligible
+primary request in one explicitly named session. It leaves the session's model
+selection (the **anchor**) intact. It runs the local Preagent policy preview
+with the original text on stdin. It does not rewrite the prompt, set permissions,
+change providers, install models or add a dependency to the Rust CLI.
+
+**Use a fresh session.** This experiment requires a caller-supplied ID before
+the first prompt. There is no automatic session discovery, live attachment or
+MCP switch. An unlisted session or a disabled plugin uses native behavior.
+OpenCode can run without a plugin that failed to load. Verify activation before
+sending any prompt. Native OpenCode calls may use a metered provider, including
+for auxiliary requests. Use only an explicitly approved local provider for a
+no-cost trial.
+
+## Prerequisites
+
+- OpenCode **2.4.1**, a trusted native Preagent executable built from
+  [the reviewed source](https://github.com/MrPunyapal/preagent/commit/4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1)
+  or a compatible later build, and a trusted policy file. The published v0.3.0
+  binary predates the required machine preview. A local build can use
+  `cargo build --offline --locked --no-default-features`.
+- An already configured provider with three verified chat models and variants.
+  The anchor and selected model must be enabled and active, support tools and
+  text, and have matching capabilities, limits, compatibility and tool selection
+  (patch versus edit/write). Use stable local files in directories writable
+  only by you. Hash checks cannot prevent concurrent replacement.
+- A private server with a single client, a clean project, and no other routing
+  or prompt-modifying plugins. Keep the server and its settings stable throughout.
+
+## Manual opt-in
+
+The example uses Bash on Linux and Node 24 for JSON and hashing. Run from the
+root of this checkout. Replace the example model IDs and variants with your
+own verified references. Use a separate project directory and a policy file
+outside this checkout. For example, the policy file contains:
+
+```ini
+agent=opencode
+simple_model=local/fast#low
+standard_model=local/base#medium
+complex_model=local/strong#high
+```
+
+The plugin accepts the exact three references in its allowlist. It verifies
+the binary and policy using absolute paths and lowercase SHA-256 digests at
+setup and before each selection. Pin the digests from trusted copies, never
+from a file you have not reviewed. Preview the policy first:
+
+```bash
+preagent=/absolute/path/to/preagent
+policy=/absolute/path/to/routing.preagent
+printf %s 'Fix a README typo' | "$preagent" auto --policy "$policy" --json --dry-run --no-git --stdin
+sha256sum "$preagent" "$policy"
+```
+
+Expect schema 1, `agent: "opencode"`, the configured simple model, `effort: null`,
+`mode: "new"` and `launched: false`. The variant within the model reference
+controls effort. The preview's mode describes the local CLI selection only.
+
+In a dedicated shell, set this **process-local** configuration. The plugin
+path is the absolute directory containing `package.json` and `session.mjs`.
+The server receives the options through OpenCode's V2 `plugins` array.
+Do not place the directory under a global plugin discovery path.
+
+```bash
+set -euo pipefail
+plugin="$(pwd -P)/integrations/opencode"
+work=/absolute/path/to/empty-project
+sid="ses_$(node -p 'require("node:crypto").randomUUID()')"
+export OPENCODE_PASSWORD="$(node -p 'require("node:crypto").randomUUID()')"
+export OPENCODE_CONFIG_CONTENT="$(node - "$plugin" "$sid" "$preagent" "$policy" <<'JS'
+const [directory, sessionID, executable, policy] = process.argv.slice(2)
+const hash = path => require("node:crypto").createHash("sha256")
+  .update(require("node:fs").readFileSync(path)).digest("hex")
+const allowed = { simple: "local/fast#low", standard: "local/base#medium", complex: "local/strong#high" }
+const options = { enabled: true, sessionID, agent: "build", anchor: allowed.standard,
+  allowed, executable, executableSHA256: hash(executable), policy, policySHA256: hash(policy) }
+console.log(JSON.stringify({ plugins: [{ package: directory, options }] }))
+JS
+)"
+cd "$work"
+url=http://127.0.0.1:4097
+opencode serve --hostname 127.0.0.1 --port 4097 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+```
+
+Choose an unused loopback port. In the same shell, once the server is ready,
+check the location-scoped inventory. On a cold start it may take a few seconds
+to populate. Proceed only if the exact local plugin is active, the reported
+directory is your project, and the catalog contains the expected models and
+variants. Stop on any failure or mismatch.
+
+```bash
+location="$(node -p 'encodeURIComponent(process.cwd())')"
+opencode api --server "$url" GET "/api/plugin?location[directory]=$location"
+opencode api --server "$url" GET "/api/model?location[directory]=$location"
+```
+
+Look for `id: "preagent-session-proof"`, `source.type: "local"`,
+`source.path` equal to the plugin directory and `state.status: "active"`.
+Create a named session so automatic title generation is unnecessary.
+The anchor here must match the configured reference exactly.
+
+```bash
+body="$(node - "$sid" <<'JS'
+console.log(JSON.stringify({ id: process.argv[2], title: "Preagent routing trial",
+  location: { directory: process.cwd() }, agent: "build",
+  model: { providerID: "local", id: "base", variant: "medium" },
+  permissions: [{ action: "*", resource: "*", effect: "deny" }] }))
+JS
+)"
+opencode api --server "$url" POST /api/session --data "$body"
+```
+
+Confirm the returned ID, agent, anchor and location. The following **optional**
+commands send synthetic text to the selected provider. Run them only with an
+approved local provider. Wait for a successful idle result before sending the
+second prompt. Use the session context to inspect the stored user text and
+assistant model references. Native context output contains the session text.
+
+```bash
+send_trial() {
+  opencode api --server "$url" POST "/api/session/$sid/prompt" --data "$1"
+  opencode api --server "$url" POST "/api/experimental/session/$sid/wait"
+  opencode api --server "$url" GET "/api/session/$sid"
+  opencode api --server "$url" GET "/api/session/$sid/context"
+}
+send_trial '{"text":"Fix a README typo","delivery":"steer","resume":true}'
+# Inspect outcome and model before continuing.
+send_trial '{"text":"Fix authentication regression","delivery":"steer","resume":true}'
+```
+
+Exit the dedicated shell to stop the private server. To opt out, omit the
+plugin configuration on the next launch. Do not reuse an in-flight session
+or automatically retry a rejected turn.
+
+## What was verified
+
+The [isolated Linux proof](https://github.com/MrPunyapal/preagent/actions/runs/51734333914/job/159930357242)
+at [proof commit b7e60e9](https://github.com/MrPunyapal/preagent/commit/b7e60e973c7cdd898c35ca5d834bc17ab0ca2839)
+used the same adapter bytes with a test-only refusal recorder, a private server
+and a dummy loopback provider. Two sequential, single-step requests in one
+session reached the dummy provider as `fast#low` and `strong#high`, including
+the variant headers and reasoning fields. The original text and anchor were
+preserved. Changed policy, unavailable variant, queued input and stale input
+after reload produced zero provider requests in their respective controls.
+
+The proof covered the server API, not the Bash recipe, the interactive TUI,
+real inference, quality, savings or multi-step tool loops. Only plain text
+with one pending message is supported. The plugin checks the delivered message
+ID and instance marker again before dispatch. It refuses missing or changed
+context, concurrent admission, attachments, child or forked sessions, and
+incompatible selections. A refusal disables routing for that plugin instance.
+Auxiliary requests retain native handling. Expect experimental hooks to change
+between versions. Start a fresh test session after a refusal or reload.
+
+See [local plugin resolution](https://github.com/anomalyco/opencode/blob/v2.4.1/packages/core/src/config/plugin/source.ts),
+[plugin exports](https://github.com/anomalyco/opencode/blob/v2.4.1/packages/plugin/src/host.ts),
+[session API](https://github.com/anomalyco/opencode/blob/v2.4.1/packages/client/src/promise/generated/client.ts)
+and [model resolution](https://github.com/anomalyco/opencode/blob/v2.4.1/packages/core/src/session/runner/model.ts).
+
+## Offline checks
+
+From the repository root, run `node --test integrations/opencode/session.test.mjs`.
+Set `PREAGENT_PROOF_EXE` to a trusted absolute path to include the optional
+Preagent dry-run check. The other tests use in-memory host and subprocess mocks.
