@@ -46,18 +46,13 @@ complex_model=local/strong#high
 The plugin accepts the exact three references in its allowlist. It verifies
 the binary and policy using absolute paths and lowercase SHA-256 digests at
 setup and before each selection. Pin the digests from trusted copies, never
-from a file you have not reviewed. Preview the policy first:
+from a file you have not reviewed. Set the paths and compare the hashes with your trusted copies:
 
 ```bash
 preagent=/absolute/path/to/preagent
 policy=/absolute/path/to/routing.preagent
-printf %s 'Fix a README typo' | "$preagent" auto --policy "$policy" --json --dry-run --no-git --stdin
 sha256sum "$preagent" "$policy"
 ```
-
-Expect schema 1, `agent: "opencode"`, the configured simple model, `effort: null`,
-`mode: "new"` and `launched: false`. The variant within the model reference
-controls effort. The preview's mode describes the local CLI selection only.
 
 In a dedicated shell, set this **process-local** configuration. The plugin
 path is the absolute directory containing `package.json` and `session.mjs`.
@@ -69,7 +64,6 @@ set -euo pipefail
 plugin="$(pwd -P)/integrations/opencode"
 work=/absolute/path/to/empty-project
 sid="ses_$(node -p 'require("node:crypto").randomUUID()')"
-export OPENCODE_PASSWORD="$(node -p 'require("node:crypto").randomUUID()')"
 export OPENCODE_CONFIG_CONTENT="$(node - "$plugin" "$sid" "$preagent" "$policy" <<'JS'
 const [directory, sessionID, executable, policy] = process.argv.slice(2)
 const hash = path => require("node:crypto").createHash("sha256")
@@ -80,6 +74,47 @@ const options = { enabled: true, sessionID, agent: "build", anchor: allowed.stan
 console.log(JSON.stringify({ plugins: [{ package: directory, options }] }))
 JS
 )"
+```
+
+Before starting OpenCode, check the exact configuration in this shell. This
+loads the trusted local adapter and runs only the Preagent dry-run executable.
+A mismatch in any tier stops the check. The variant controls native effort;
+the preview mode describes the local CLI selection only.
+Check the OpenCode version separately and verify activation and provider
+compatibility using the inventory below.
+
+```bash
+node --input-type=module - "$plugin" <<'JS'
+import { strict as assert } from "node:assert"
+import { pathToFileURL } from "node:url"
+import { join } from "node:path"
+
+const [{ package: directory, options }] = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).plugins
+assert.equal(directory, process.argv[2])
+const { default: plugin, preview } = await import(pathToFileURL(join(directory, "session.mjs")))
+assert.equal(plugin.id, "preagent-session-proof")
+assert.equal(options.enabled, true)
+assert.equal(options.anchor, options.allowed.standard)
+for (const [tier, text] of [
+  ["simple", "Fix a README typo"],
+  ["standard", "Add profile page"],
+  ["complex", "Fix authentication regression"],
+]) {
+  const result = JSON.parse((await preview(options, text)).toString("utf8"))
+  assert.equal(typeof result.uncertain, "boolean")
+  if (tier === "simple") assert.equal(result.uncertain, false)
+  assert.deepEqual(result, {
+    schema: 1, tier, uncertain: result.uncertain, agent: "opencode",
+    model: options.allowed[tier], effort: null, mode: "new", launched: false,
+  })
+}
+JS
+```
+
+Only after the check passes, start the private server in the same shell.
+
+```bash
+export OPENCODE_PASSWORD="$(node -p 'require("node:crypto").randomUUID()')"
 cd "$work"
 url=http://127.0.0.1:4097
 opencode serve --hostname 127.0.0.1 --port 4097 &
