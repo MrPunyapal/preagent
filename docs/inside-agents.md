@@ -170,6 +170,59 @@ For a separate, explicitly enabled experiment with per-request routing in
 one fresh OpenCode 2.4.1 session, see the [local server plugin](../integrations/opencode/README.md).
 It requires the machine-readable preview above. The MCP tool remains advisory.
 
+### Codex App Server proof boundary
+
+Preagent's native CLI handoff above cannot intercept prompts typed into an
+open Codex CLI or desktop chat. A client connected to the same server can
+[rejoin an accessible thread](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L397-L410).
+That does not give it control over another client's submissions.
+
+In [Codex 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0),
+[`turn/start`](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L274-L313)
+accepts `threadId`, `input`, `model` and `effort`. The last two become
+defaults for subsequent turns. An explicit collaboration mode can override
+them. A request to an active thread can
+[steer an existing turn](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/turn_processor.rs#L844-L886).
+For a routing trial, require one submitting client and an explicitly opted-in,
+idle thread. Stop on manual changes, competing input or uncertain state.
+
+**Preagent has not demonstrated same-thread Codex switching.** The isolated
+Linux checks stopped on [missing Bubblewrap](https://github.com/MrPunyapal/preagent/actions/runs/51741294891/job/159952581606)
+and then [unavailable user namespaces](https://github.com/MrPunyapal/preagent/actions/runs/51741698075/job/159953857861).
+The [startup-only harness](https://github.com/MrPunyapal/preagent/blob/8e83b85d99f104062a1076240c2ff355a3489ab8/proof/codex-session/trial.mjs#L422-L447)
+on the proof branch permits the handshake and catalog lookup only. A pass
+requires zero thread starts, prompts and provider requests.
+
+#### Acceptance for a separately approved offline trial
+
+1. Keep the native sandbox intact. Use a disposable, credential-free guest
+   with only loopback networking, private [stdio](https://learn.chatgpt.com/docs/app-server)
+   and an isolated home. Qualify startup first. A two-turn trial needs
+   separate review and approval.
+2. Before sending input, check both model and effort pairs against the same
+   approved provider's `model/list` response. Use synthetic prompts and the
+   stdin dry run above. Reject unavailable choices and manual overrides
+   before dispatch. Never log raw prompts, request bodies or credentials.
+3. In one new ephemeral thread, send two sequential `turn/start` requests
+   with explicit pairs. Require distinct turn IDs, matched start and completion
+   events and an idle transition before continuing. Fail on a reroute, tool
+   call, approval request, retry or unexpected event.
+4. Verify exactly two ordered requests at a dummy Responses endpoint. Check
+   distinct `model` and `reasoning.effort` values and exact human text history,
+   including line endings and Unicode. Require a clean exit.
+
+**Open question before step 3.** The [current checker](https://github.com/MrPunyapal/preagent/blob/8e83b85d99f104062a1076240c2ff355a3489ab8/proof/codex-session/trial.mjs#L96-L105)
+counts every user-role message as a human prompt. Codex can also put
+[environment context in that role](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/context/world_state/environment.rs#L364-L405).
+Its contents depend on the host. The failed runs provide no wire example.
+Keep the strict check until a trusted fixture independently specifies the
+expected context, position and count. Reject missing, extra, reordered or
+altered entries, including unexpected text that imitates context. Never skip a
+message by its role or text prefix alone.
+
+A successful dummy exchange would establish the request transport only.
+Real provider behavior, costs and native UI integration remain unverified.
+
 ## Optional delegation inside an existing chat
 
 Generate three matching Codex or Claude subagent definitions without touching installed settings:
