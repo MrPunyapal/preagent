@@ -16,14 +16,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Verify exact parent and harness
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = df3e002b9bf998f028d28bcb74dae8a29b99ec73
-          test "$(git rev-parse HEAD^^)" = ccd88364462a24674cd6089b8d0392e801cac313
-          test "$(git rev-parse HEAD^^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
+          test "$(git rev-parse HEAD^)" = d9697c0a7a26a39e1a045f43b3d89d2b7e2b15fc
+          test "$(git rev-parse HEAD^^)" = df3e002b9bf998f028d28bcb74dae8a29b99ec73
+          test "$(git rev-parse HEAD^^^)" = ccd88364462a24674cd6089b8d0392e801cac313
+          test "$(git rev-parse HEAD^^^^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
           cd proof/codex-session
           printf '%s\n' \
             '5dbf670464402c909fe3dcf05ce7bdddd6014248e5c619739f43219aa5a762c4  trial.mjs' \
@@ -31,6 +32,16 @@ jobs:
             '078de7f081c38510a5ac78d4bfa9015f6fc93c60d1ec932828772b3d733bc2ba  run.sh' \
             '6a98fb16b3c1703eb159be462a4861c09e758f384770a65a1f009581725a925d  README.md' | sha256sum -c -
           node --test trial.test.mjs
+      - name: Install Ubuntu Bubblewrap sandbox prerequisite (disposable runner only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n apt-get update
+          sudo -n apt-get install -y --no-install-recommends bubblewrap
+          test "$(PATH=/usr/bin:/bin command -v bwrap)" = /usr/bin/bwrap
+          test -x /usr/bin/bwrap
+          dpkg-query -W -f='${Status} ${Version}\n' bubblewrap
+          /usr/bin/bwrap --version
       - name: Stage exact reviewed Preagent Linux artifact
         uses: actions/download-artifact@v4
         with:
