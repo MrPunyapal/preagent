@@ -1,0 +1,63 @@
+name: Isolated Codex app-server proof
+on:
+  push:
+    branches: [proof/codex-session-0-180-0]
+    paths:
+      - '.github/workflows/codex-session-proof.yml'
+      - 'proof/codex-session/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  isolated-loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact parent and harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1
+          cd proof/codex-session
+          printf '%s\n' \
+            'b99cdd2c13eb635fa8516dfc5cd932ebd7c01f645fbfad558c6635520a2dd9cd  trial.mjs' \
+            'dd7c14349c36110d99e6a9a1e739008acd686a2a45fb3f140dc24597a8586dd4  trial.test.mjs' \
+            '078de7f081c38510a5ac78d4bfa9015f6fc93c60d1ec932828772b3d733bc2ba  run.sh' \
+            '6a98fb16b3c1703eb159be462a4861c09e758f384770a65a1f009581725a925d  README.md' | sha256sum -c -
+          node --test trial.test.mjs
+      - name: Stage exact reviewed Preagent Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: preagent-Linux-X64
+          run-id: 51619916032
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/preagent-codex-proof-artifact
+      - name: Stage verified public inputs in disposable directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          lab="/tmp/preagent-codex-proof-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir "$lab"
+          cp proof/codex-session/trial.mjs proof/codex-session/run.sh "$lab/"
+          install -m 700 "$RUNNER_TEMP/preagent-codex-proof-artifact/target/release/preagent" "$lab/preagent"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -o "$lab/codex.tar.gz" \
+            https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.tar.gz
+          cd "$lab"
+          printf '%s\n' \
+            'ba7d6f6dc2902aaac980b365b7bd9eaee6f7baa2a0dc3568d214c40343ba3bbb  preagent' \
+            '5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008  codex.tar.gz' | sha256sum -c -
+          test "$(wc -c < codex.tar.gz)" = 127284127
+          test "$(tar -tzf codex.tar.gz)" = codex-x86_64-unknown-linux-musl
+      - name: Run once with isolated network and PID namespaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git config --local --get-regexp 'http\..*\.extraheader' || true)"
+          cd "/tmp/preagent-codex-proof-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          PREAGENT_PROOF_APPROVED=offline-netns timeout --kill-after=10s 180s bash run.sh
