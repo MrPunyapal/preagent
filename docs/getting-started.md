@@ -1,4 +1,4 @@
-# Get started with Preagent v0.3.0
+# Get started with Preagent
 
 Preagent is a free, offline-first CLI. Its default rules-based classifier
 needs no model, account, paid API, background service or telemetry.
@@ -10,13 +10,14 @@ a cloud account, paid service or local model depending on *its* configuration.
 
 Open the [latest release](https://github.com/MrPunyapal/preagent/releases/latest)
 and download the archive for your platform **and** its matching `.sha256` sidecar.
-These examples use v0.3.0. Match the filenames to the version you downloaded.
+The examples use the v0.4.0 naming convention. If that version has not yet
+been published, use the available release; match the filenames to your download.
 
 | Platform | Archive | Executable |
 | --- | --- | --- |
-| Windows x64 | `preagent-v0.3.0-Windows-X64.tar.gz` | `preagent.exe` |
-| Linux x64 | `preagent-v0.3.0-Linux-X64.tar.gz` | `preagent` |
-| macOS ARM64 | `preagent-v0.3.0-macOS-ARM64.tar.gz` | `preagent` |
+| Windows x64 | `preagent-v0.4.0-Windows-X64.tar.gz` | `preagent.exe` |
+| Linux x64 | `preagent-v0.4.0-Linux-X64.tar.gz` | `preagent` |
+| macOS ARM64 | `preagent-v0.4.0-macOS-ARM64.tar.gz` | `preagent` |
 
 Save both files in a fresh directory. Verify the checksum **before** extracting
 or running the executable. Binaries are not code-signed or notarized. Windows
@@ -29,8 +30,8 @@ verify the archive and sidecar inside it using the same steps.
 For **Linux**, run in the folder containing the downloaded archive and checksum:
 
 ```sh
-sha256sum -c preagent-v0.3.0-Linux-X64.tar.gz.sha256 &&
-  tar -xzf preagent-v0.3.0-Linux-X64.tar.gz &&
+sha256sum -c preagent-v0.4.0-Linux-X64.tar.gz.sha256 &&
+  tar -xzf preagent-v0.4.0-Linux-X64.tar.gz &&
   chmod +x preagent &&
   ./preagent --version &&
   ./preagent doctor
@@ -39,8 +40,8 @@ sha256sum -c preagent-v0.3.0-Linux-X64.tar.gz.sha256 &&
 For **macOS ARM64**:
 
 ```sh
-shasum -a 256 -c preagent-v0.3.0-macOS-ARM64.tar.gz.sha256 &&
-  tar -xzf preagent-v0.3.0-macOS-ARM64.tar.gz &&
+shasum -a 256 -c preagent-v0.4.0-macOS-ARM64.tar.gz.sha256 &&
+  tar -xzf preagent-v0.4.0-macOS-ARM64.tar.gz &&
   chmod +x preagent &&
   ./preagent --version &&
   ./preagent doctor
@@ -50,7 +51,7 @@ For **Windows PowerShell**:
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$archive = "preagent-v0.3.0-Windows-X64.tar.gz"
+$archive = "preagent-v0.4.0-Windows-X64.tar.gz"
 $sidecar = (Get-Content -Raw -LiteralPath "$archive.sha256").TrimEnd()
 $expected = "^(?<hash>[a-f0-9]{64}) [ *]" + [regex]::Escape($archive) + "$"
 if ($sidecar -cnotmatch $expected) { throw "Invalid SHA-256 sidecar" }
