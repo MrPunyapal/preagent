@@ -3,6 +3,24 @@
 Preagent follows semantic versioning for its command-line interface, with
 experimental features explicitly identified.
 
+## 0.4.0
+
+- Extend opt-in automatic policy selection to new OpenCode sessions using
+  explicitly configured model IDs from one provider and native variants.
+  Keep automatic provider switching and unsupported resume/delegation disabled.
+- Add a machine-readable dry-run policy preview for integrations. It reports
+  the selected model and variant without launching an agent or rewriting prompts.
+- Improve routing when a low-cost documentation edit is mixed with a debugging
+  or regression request; retain the higher-risk task's routing.
+- Include an experimental, manually enabled OpenCode 2.4.1 server integration
+  in the repository source. A loopback-provider trial verified two different
+  model/variant pairs in one explicitly named fresh session. The optional
+  plugin is not bundled in the CLI archives and does not establish commercial
+  provider compatibility, coding quality or token savings.
+- Document the Codex App Server next-turn protocol and remaining proof limits.
+  Real Codex in-session switching and transparent native UI interception have
+  not been verified.
+
 ## 0.3.0
 
 - The terminal workspace now separates the task editor, local routing advice,
