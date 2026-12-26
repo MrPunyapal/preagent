@@ -18,8 +18,10 @@ no-cost trial.
 
 - OpenCode **2.4.1**, a trusted native Preagent executable built from
   [the reviewed source](https://github.com/MrPunyapal/preagent/commit/4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1)
-  or a compatible later build, and a trusted policy file. The published v0.3.0
-  binary predates the required machine preview. A local build can use
+  or a compatible later build, and a trusted policy file. The v0.3.0 binary
+  predates the required machine preview; v0.4.0 is the first intended release
+  with that preview. When available, use the same reviewed release's source
+  checkout for the plugin; it is not included in CLI binary archives. A local build can use
   `cargo build --offline --locked --no-default-features`.
 - An already configured provider with three verified chat models and variants.
   The anchor and selected model must be enabled and active, support tools and
