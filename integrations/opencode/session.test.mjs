@@ -173,6 +173,48 @@ test("invalid output or unsupported native capabilities cannot override the anch
   }
 })
 
+test("repeat primary requests recheck catalog identity and capabilities for the same prompt", async () => {
+  for (const change of [
+    data => data.splice(0, 1),
+    data => data.push(structuredClone(data[0])),
+    data => { data[0].providerID = "replacement" },
+    data => { data[0].variants = data[0].variants.filter(v => v.id !== "low") },
+    data => { data[1].enabled = false },
+    data => { data[1].limit.context /= 2 },
+  ]) {
+    let calls = 0
+    const f = await fixture(() => { calls++; return reply() })
+    try {
+      await f.deliver(admission())
+      const first = event()
+      await f.select(first)
+      assert.deepEqual(first.model, { providerID: "dummy", id: "fast", variant: "low" })
+
+      // Reordering and an unrelated retirement do not change the selected pair.
+      f.data[2].enabled = false
+      f.data.reverse()
+      const reordered = event()
+      await f.select(reordered)
+      assert.deepEqual(reordered.model, first.model)
+      f.data.reverse()
+
+      const before = structuredClone(f.data)
+      change(f.data)
+      const stale = event()
+      await assert.rejects(f.select(stale), /refused/)
+      assert.deepEqual(stale.model, anchor)
+      assert.deepEqual(f.session.model, anchor)
+
+      // Restoring the catalog must not silently reopen a refused request.
+      f.data.splice(0, f.data.length, ...before)
+      await assert.rejects(f.select(event()), /refused/)
+      assert.equal(calls, 3)
+    } finally {
+      await f.dispose()
+    }
+  }
+})
+
 test("a racing admission or changed delivery cannot apply a stale result", async () => {
   for (const change of [
     f => { f.messages[0].text = "changed" },
