@@ -96,38 +96,6 @@ test("two delivered prompts route separately and retain the original session sel
   assert.equal(f.hooks.size, 0)
 })
 
-test("a model change during either context read preserves the user's selection", async () => {
-  for (const changeAt of [1, 2]) {
-    let calls = 0
-    const f = await fixture(() => { calls++; return reply() })
-    try {
-      await f.deliver(admission())
-      const manual = { providerID: "dummy", id: "strong", variant: "high" }
-      const read = f.host.session.context
-      let reads = 0
-      f.host.session.context = async input => {
-        const messages = await read(input)
-        if (++reads === changeAt) f.session.model = { ...manual }
-        return messages
-      }
-
-      const request = event()
-      await assert.rejects(f.select(request), /refused/)
-      assert.equal(reads, changeAt)
-      assert.equal(calls, changeAt - 1)
-      assert.deepEqual(request.model, anchor)
-      assert.deepEqual(f.session.model, manual)
-
-      // Returning to the anchor must not revive the refused prompt.
-      f.session.model = { ...anchor }
-      await assert.rejects(f.select(event()), /refused/)
-      assert.equal(calls, changeAt - 1)
-    } finally {
-      await f.dispose()
-    }
-  }
-})
-
 test("disabled, other sessions and auxiliary requests never run the selector", async () => {
   const run = () => assert.fail("unexpected selector")
   assert.equal((await fixture(run, { enabled: false })).hooks.size, 0)
@@ -216,6 +184,38 @@ test("a racing admission or changed delivery cannot apply a stale result", async
     const request = event()
     await assert.rejects(f.select(request), /refused/)
     assert.deepEqual(request.model, anchor)
+  }
+})
+
+test("a model change during either context read preserves the user's selection", async () => {
+  for (const changeAt of [1, 2]) {
+    let calls = 0
+    const f = await fixture(() => { calls++; return reply() })
+    try {
+      await f.deliver(admission())
+      const manual = { providerID: "dummy", id: "strong", variant: "high" }
+      const read = f.host.session.context
+      let reads = 0
+      f.host.session.context = async input => {
+        const messages = await read(input)
+        if (++reads === changeAt) f.session.model = { ...manual }
+        return messages
+      }
+
+      const request = event()
+      await assert.rejects(f.select(request), /refused/)
+      assert.equal(reads, changeAt)
+      assert.equal(calls, changeAt - 1)
+      assert.deepEqual(request.model, anchor)
+      assert.deepEqual(f.session.model, manual)
+
+      // Returning to the anchor must not revive the refused prompt.
+      f.session.model = { ...anchor }
+      await assert.rejects(f.select(event()), /refused/)
+      assert.equal(calls, changeAt - 1)
+    } finally {
+      await f.dispose()
+    }
   }
 })
 
