@@ -2,9 +2,10 @@
 use super::{fixtures, Case};
 use crate::slm;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -164,18 +165,37 @@ pub fn prepare(case: Case, source: &Path, output: &Path) -> Result<String, Strin
     ))
 }
 
-struct Scratch(std::path::PathBuf);
+#[derive(Debug)]
+struct Scratch(PathBuf);
 
 impl Scratch {
+    const RETRIES: usize = 16;
+
     fn new() -> Result<Self, String> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|e| format!("invalid system clock: {e}"))?
             .as_nanos();
         let path =
             std::env::temp_dir().join(format!("preagent-heldout-{}-{}", std::process::id(), now));
-        fs::create_dir(&path).map_err(|e| format!("cannot create grading scratch: {e}"))?;
-        Ok(Self(path))
+        Self::create_at(path, &NEXT).map_err(|e| format!("cannot create grading scratch: {e}"))
+    }
+
+    fn create_at(mut path: PathBuf, next: &AtomicUsize) -> io::Result<Self> {
+        // Same-tick callers can share a PID and timestamp. The counter spreads
+        // retries within this process. Only exclusive creation grants ownership.
+        let mut retries = Self::RETRIES;
+        loop {
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && retries > 0 => {
+                    retries -= 1;
+                    path.set_extension(next.fetch_add(1, Ordering::Relaxed).to_string());
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 }
 
@@ -367,6 +387,78 @@ mod tests {
         let error = reject_partial_clone(&source).unwrap_err();
         assert!(error.contains("partial Git clone"));
         assert!(error.contains("complete local checkout"));
+    }
+
+    #[test]
+    fn scratch_skips_occupied_names_and_only_cleans_its_own_directory() {
+        let root = Scratch::new().unwrap();
+        let path = root.0.join("preagent-heldout-42-123");
+        fs::create_dir(&path).unwrap();
+        let marker = path.join("keep");
+        fs::write(&marker, b"original").unwrap();
+
+        // Reproduce the original single-attempt failure without relying on clock precision.
+        assert_eq!(
+            fs::create_dir(&path).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        let first = Scratch::create_at(path.clone(), &AtomicUsize::new(0)).unwrap();
+        // An independent allocator can start with the same suffix sequence.
+        let second = Scratch::create_at(path.clone(), &AtomicUsize::new(0)).unwrap();
+        let owned = second.0.clone();
+        assert_ne!(owned, path);
+        assert_ne!(owned, first.0);
+        drop(second);
+        assert!(!owned.exists());
+        assert!(first.0.is_dir());
+        drop(first);
+        assert_eq!(fs::read(marker).unwrap(), b"original");
+    }
+
+    #[test]
+    fn concurrent_scratch_allocations_hold_distinct_directories_for_one_timestamp() {
+        let root = Scratch::new().unwrap();
+        let path = root.0.join("preagent-heldout-42-123");
+        let next = AtomicUsize::new(0);
+        let guards = thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| Scratch::create_at(path.clone(), &next).unwrap()))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let mut paths = std::collections::HashSet::new();
+        for guard in &guards {
+            assert!(guard.0.is_dir());
+            assert!(paths.insert(guard.0.clone()));
+        }
+        drop(guards);
+        assert!(paths.iter().all(|path| !path.exists()));
+    }
+
+    #[test]
+    fn scratch_bounds_collisions_and_propagates_other_errors() {
+        let root = Scratch::new().unwrap();
+        let next = AtomicUsize::new(0);
+        let missing = root.0.join("missing").join("scratch");
+        let err = Scratch::create_at(missing, &next).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(next.load(Ordering::Relaxed), 0);
+
+        let path = root.0.join("occupied");
+        fs::create_dir(&path).unwrap();
+        for i in 0..Scratch::RETRIES {
+            fs::create_dir(path.with_extension(i.to_string())).unwrap();
+        }
+        let err = Scratch::create_at(path.clone(), &next).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(next.load(Ordering::Relaxed), Scratch::RETRIES);
+        assert!(path.is_dir());
+        for i in 0..Scratch::RETRIES {
+            assert!(path.with_extension(i.to_string()).is_dir());
+        }
     }
 
     #[test]
