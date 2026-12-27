@@ -168,6 +168,8 @@ export async function setup(host, run = preview) {
       const delivered = async () => {
         await bound()
         const messages = await host.session.context({ sessionID })
+        // The user can change the session selection while context is being read.
+        await bound()
         const last = messages.at(-1)
         check(!closed && pending === current && last?.type === "user" &&
           last.id === current.marker.messageID && isDeepStrictEqual(last.metadata?.[key], current.marker) &&
