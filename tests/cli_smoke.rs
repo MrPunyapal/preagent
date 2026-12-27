@@ -1170,12 +1170,17 @@ fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
+    // Modern requests carry their own metadata. Retry the unsupported version
+    // with a fresh ID before doing any legacy initialization.
     let requests = [
-        r#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#,
-        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#,
-        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"name":"review_task","arguments":{"prompt":"Fix authentication vulnerability","budget":"conserve"}}}"#,
+        r#"{"jsonrpc":"2.0","id":"bare","method":"server/discover"}"#,
+        r#"{"jsonrpc":"2.0","id":"cold","method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        r#"{"jsonrpc":"2.0","id":"unsupported","method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"review_task","arguments":{"prompt":"Fix authentication vulnerability\nSYNTHETIC_MCP_SENTINEL","budget":"conserve"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"review_task","arguments":{"prompt":"Fix authentication vulnerability\nSYNTHETIC_MCP_SENTINEL","budget":"conserve"}}}"#,
         r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}"#,
-        r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}"#,
         r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
         r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#,
         r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"review_task","arguments":{"prompt":"Fix a README typo"}}}"#,
@@ -1188,12 +1193,36 @@ fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
-    let lines: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+    let mut lines: Vec<serde_json::Value> = String::from_utf8(output.stdout)
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(lines.len(), 7);
+    assert_eq!(lines.len(), 10);
+    let bare = lines.remove(0);
+    let cold = lines.remove(0);
+    assert_eq!(bare["id"], "bare");
+    assert_eq!(
+        bare["result"]["supportedVersions"],
+        lines[0]["result"]["supportedVersions"]
+    );
+    assert_eq!(cold["id"], "cold");
+    assert_eq!(cold["error"]["code"], -32000);
+    assert!(cold.get("result").is_none());
+    let rejected = lines.remove(2);
+    assert_eq!(rejected["id"], "unsupported");
+    assert!(rejected.get("result").is_none());
+    assert_eq!(rejected["error"]["code"], -32022);
+    assert_eq!(rejected["error"]["data"]["requested"], "1900-01-01");
+    assert_eq!(
+        rejected["error"]["data"]["supported"],
+        lines[0]["result"]["supportedVersions"]
+    );
+    assert!(!rejected.to_string().contains("SYNTHETIC_MCP_SENTINEL"));
+    for (i, response) in lines.iter().take(3).enumerate() {
+        assert_eq!(response["id"], i + 1);
+        assert_eq!(response["result"]["resultType"], "complete");
+    }
     assert_eq!(lines[0]["result"]["supportedVersions"][0], "2026-07-28");
     assert_eq!(lines[1]["result"]["tools"][0]["name"], "review_task");
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 1);
@@ -1202,6 +1231,10 @@ fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
     assert_eq!(report["tier"], "complex");
     assert_eq!(report["suggested_effort"], "high");
     assert_eq!(report["advisory_only"], true);
+    for key in ["model_override", "provider_override"] {
+        assert_eq!(report.get(key), Some(&serde_json::Value::Null));
+    }
+    assert_eq!(report["usage_balance_known"], false);
     assert_eq!(lines[3]["result"]["protocolVersion"], "2025-11-25");
     assert_eq!(lines[4]["result"]["tools"][0]["name"], "review_task");
     assert_eq!(lines[5]["result"]["isError"], false);
