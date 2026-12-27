@@ -143,6 +143,19 @@ impl Server {
             .and_then(|m| m.get(VERSION_KEY))
             .and_then(Value::as_str);
         let modern = version == Some(MODERN);
+        // Discovery uses the same explicit version check as tool requests.
+        // Keep bare probes compatible and legacy initialize negotiation separate.
+        if method != "initialize" {
+            if let Some(requested) = version.filter(|&v| v != MODERN) {
+                return Some(json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {
+                        "code": -32022, "message": "Unsupported protocol version",
+                        "data": {"supported": supported(), "requested": requested}
+                    }
+                }));
+            }
+        }
         let result = if method == "server/discover" {
             json!({"supportedVersions":supported(),"capabilities":{"tools":{}},"instructions":INSTRUCTIONS,
                    "_meta":{"io.modelcontextprotocol/serverInfo":info()},"ttlMs":0,"cacheScope":"private","resultType":"complete"})
@@ -157,13 +170,7 @@ impl Server {
             self.initialized = true;
             json!({"protocolVersion":selected,"serverInfo":info(),"capabilities":{"tools":{}},"instructions":INSTRUCTIONS})
         } else {
-            if let Some(version) = version {
-                if version != MODERN {
-                    return Some(
-                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":supported(),"requested":version}}}),
-                    );
-                }
-            } else if !self.initialized && method != "ping" {
+            if !modern && !self.initialized && method != "ping" {
                 return Some(err(
                     &id,
                     -32000,
@@ -231,6 +238,35 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discovery_rejects_an_unsupported_version_without_opening_a_session() {
+        let mut server = Server::default();
+        let probe = |id: &str, version: &str| {
+            json!({
+                "jsonrpc": "2.0", "id": id, "method": "server/discover",
+                "params": {"_meta": {
+                    (VERSION_KEY): version,
+                    "io.modelcontextprotocol/clientCapabilities": {}
+                }}
+            })
+        };
+        let refused = server.dispatch(probe("old", "1900-01-01")).unwrap();
+        assert_eq!(refused["id"], "old");
+        assert!(refused.get("result").is_none());
+        assert_eq!(refused["error"]["code"], -32022);
+        assert_eq!(refused["error"]["data"]["requested"], "1900-01-01");
+
+        let retry = server.dispatch(probe("retry", MODERN)).unwrap();
+        assert_eq!(retry["id"], "retry");
+        assert_eq!(retry["result"]["resultType"], "complete");
+        assert_eq!(
+            retry["result"]["supportedVersions"],
+            refused["error"]["data"]["supported"]
+        );
+        assert_eq!(retry["result"]["supportedVersions"][0], MODERN);
+        assert!(!server.initialized);
+    }
+
     #[test]
     fn legacy_and_modern_have_advisory_results() {
         let mut s = Server::default();
