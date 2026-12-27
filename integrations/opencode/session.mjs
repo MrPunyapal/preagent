@@ -96,6 +96,7 @@ function compatible(models, anchor, selected) {
     [m.id, m.modelID].every(id => !/oss|gpt-4/i.test(id))
   check(patch(a) === patch(b) && isDeepStrictEqual(a.capabilities, b.capabilities) &&
     isDeepStrictEqual(a.limit, b.limit) && isDeepStrictEqual(a.compatibility, b.compatibility))
+  return [a.modelID, b.modelID]
 }
 
 function plain(prompt) {
@@ -178,9 +179,12 @@ export async function setup(host, run = preview) {
       await files()
       const selected = selection(await run(config, prompt), allowed)
       const catalog = await host.model.list({ types: ["chat"] })
-      compatible(catalog.data, anchor, selected)
+      const modelIDs = compatible(catalog.data, anchor, selected)
       check(await delivered() === prompt && !closed && pending === current)
-      check(!current.selected || isDeepStrictEqual(current.selected, selected))
+      // A stable OpenCode reference can alias a different catalog model on a later step.
+      check(!current.selected || (isDeepStrictEqual(current.selected, selected) &&
+        isDeepStrictEqual(current.modelIDs, modelIDs)))
+      current.modelIDs = modelIDs
       current.selected = selected
       event.model = { ...selected }
       resolving = false
