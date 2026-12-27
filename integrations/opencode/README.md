@@ -31,6 +31,12 @@ no-cost trial.
 - A private server with a single client, a clean project, and no other routing
   or prompt-modifying plugins. Keep the server and its settings stable throughout.
 
+For repeated primary requests on one prompt, the plugin also checks that the
+catalog `modelID` behind each of the anchor and selected references stays
+unchanged. A mismatch closes routing for that session. A new prompt after
+idle gets a fresh observation. A stable catalog ID cannot verify the actual
+provider deployment or detect a change after the check.
+
 ## Manual opt-in
 
 The example uses Bash on Linux and Node 24 for JSON and hashing. Run from the

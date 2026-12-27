@@ -96,6 +96,54 @@ test("two delivered prompts route separately and retain the original session sel
   assert.equal(f.hooks.size, 0)
 })
 
+test("one prompt refuses a remapped catalog model behind either stable reference", async () => {
+  for (const index of [0, 1]) {
+    const f = await fixture(() => reply())
+    try {
+      f.data[0].modelID = "fast-deployment-v1"
+      f.data[1].modelID = "base-deployment-v1"
+      await f.deliver(admission())
+      const first = event()
+      await f.select(first)
+      assert.deepEqual(first.model, { providerID: "dummy", id: "fast", variant: "low" })
+
+      f.data[2].modelID = "unrelated-v2"
+      const repeat = event()
+      await f.select(repeat)
+      assert.deepEqual(repeat.model, first.model)
+
+      // Same id, provider, variant, capabilities, limits and edit-tool family.
+      const previous = f.data[index].modelID
+      f.data[index].modelID = previous.replace("-v1", "-v2")
+      const changed = event()
+      await assert.rejects(f.select(changed), /refused/)
+      assert.deepEqual(changed.model, anchor)
+      assert.deepEqual(f.session.model, anchor)
+      f.data[index].modelID = previous
+      await assert.rejects(f.select(event()), /refused/)
+    } finally {
+      await f.dispose()
+    }
+  }
+})
+
+test("a new admitted prompt after idle gets its own catalog observations", async () => {
+  const f = await fixture(() => reply())
+  try {
+    await f.deliver(admission())
+    await f.select(event())
+    await f.hooks.get("experimental.idle")({ sessionID, background: [] })
+    f.data[0].modelID = "fast-deployment-v2"
+    await f.deliver(admission("Fix a second README typo", "msg_two"))
+    const next = event()
+    await f.select(next)
+    assert.deepEqual(next.model, { providerID: "dummy", id: "fast", variant: "low" })
+    assert.deepEqual(f.session.model, anchor)
+  } finally {
+    await f.dispose()
+  }
+})
+
 test("disabled, other sessions and auxiliary requests never run the selector", async () => {
   const run = () => assert.fail("unexpected selector")
   assert.equal((await fixture(run, { enabled: false })).hooks.size, 0)
