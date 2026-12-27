@@ -1173,6 +1173,8 @@ fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
     // Modern requests carry their own metadata. Retry the unsupported version
     // with a fresh ID before doing any legacy initialization.
     let requests = [
+        r#"{"jsonrpc":"2.0","id":"bare","method":"server/discover"}"#,
+        r#"{"jsonrpc":"2.0","id":"cold","method":"tools/list"}"#,
         r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#,
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#,
         r#"{"jsonrpc":"2.0","id":"unsupported","method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"review_task","arguments":{"prompt":"Fix authentication vulnerability\nSYNTHETIC_MCP_SENTINEL","budget":"conserve"}}}"#,
@@ -1196,7 +1198,17 @@ fn mcp_stdio_binary_is_read_only_and_supports_both_protocols() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(lines.len(), 8);
+    assert_eq!(lines.len(), 10);
+    let bare = lines.remove(0);
+    let cold = lines.remove(0);
+    assert_eq!(bare["id"], "bare");
+    assert_eq!(
+        bare["result"]["supportedVersions"],
+        lines[0]["result"]["supportedVersions"]
+    );
+    assert_eq!(cold["id"], "cold");
+    assert_eq!(cold["error"]["code"], -32000);
+    assert!(cold.get("result").is_none());
     let rejected = lines.remove(2);
     assert_eq!(rejected["id"], "unsupported");
     assert!(rejected.get("result").is_none());
