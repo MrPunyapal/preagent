@@ -244,6 +244,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
     let trivial = docs
         && has(&["typo", "spelling", "whitespace", "readme"])
         && !explicit_fault
+        && !technical_constraints
         && !security
         && !architecture
         && !feature
@@ -510,6 +511,19 @@ mod tests {
         );
         for prompt in ["Fix a README typo", "Correct spelling in the README"] {
             assert_eq!(route(prompt).tier, Tier::Simple, "{prompt}");
+        }
+    }
+
+    #[test]
+    fn mixed_documentation_and_technical_constraints_keep_the_complex_tier() {
+        for prompt in [
+            "Fix a README typo and resolve the worker deadlock",
+            "Resolve the worker deadlock and fix a README typo",
+            "Fix a README typo and fix the race condition",
+        ] {
+            let decision = route(prompt);
+            assert_eq!(decision.tier, Tier::Complex, "{prompt}");
+            assert_eq!(decision.intent, Intent::Debugging, "{prompt}");
         }
     }
 
