@@ -462,8 +462,8 @@ fn explicit_model_rejects_controls_without_echoing_the_value() {
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert_eq!(
-            String::from_utf8(output.stderr).unwrap().trim_end(),
-            "preagent: --model must not contain control characters"
+            String::from_utf8(output.stderr).unwrap().replace("\r\n", "\n").trim_end(),
+            "preagent: --model must not contain control characters\nRun 'preagent --help' for usage."
         );
     }
     for model in ["provider/model#variant", "provider/模型"] {
