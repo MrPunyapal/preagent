@@ -47,15 +47,28 @@ provider deployment or detect a change after the check.
 3. Compare the files with the exact release commit before loading them. For
    [v0.4.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.4.0), the
    [tagged source](https://github.com/MrPunyapal/preagent/tree/9bbb6706d91aea9fd1dd4dbeacd197af701a2912/integrations/opencode)
-   has these SHA-256 digests. Use Get-FileHash on Windows, sha256sum on
-   Linux or shasum -a 256 on macOS.
+   has these SHA-256 digests:
 
    | File | SHA-256 |
    | --- | --- |
    | `package.json` | `93863f5fc0bf2bd8046269157470d07e10846a759646ed6eef47009d892cee69` |
    | `session.mjs` | `c889e83ef0fa8f3beeaeb0daeeae67a495f8484f1e85491c5238a331326b5ffc` |
 
-   For another release, compare against its own commit. Stop on a mismatch.
+   For releases with **Optional OpenCode plugin** notes, confirm that the
+   release tag resolves to the full commit listed there. Use that release's
+   two SHA-256 values. The notes are editable. They help verify file integrity but cannot
+   independently establish authorship.
+
+   **Before importing the plugin**, run the command for your platform in
+   the final directory you'll use for `plugins[0].package`. Match each file
+   to its named digest above or in the release notes. Stop on any mismatch.
+
+   | Platform | Command |
+   | --- | --- |
+   | Windows PowerShell | `Get-FileHash -Algorithm SHA256 -LiteralPath .\package.json, .\session.mjs` |
+   | Linux | `sha256sum package.json session.mjs` |
+   | macOS | `shasum -a 256 package.json session.mjs` |
+
    The v0.4.0 adapter lacks the later alias and context rechecks described
    here. Follow the [v0.4.0 guide](https://github.com/MrPunyapal/preagent/blob/v0.4.0/integrations/opencode/README.md)
    for that version.
@@ -110,6 +123,21 @@ console.log(JSON.stringify({ plugins: [{ package: directory, options }] }))
 JS
 )"
 ```
+
+### When is the choice made, and how can I override it?
+
+The experimental plugin refuses queued prompts. For an accepted prompt, it
+evaluates the pinned policy when OpenCode resolves the model. A change to the
+policy bytes since setup causes refusal. Repeated resolutions for the same
+prompt must agree on the model and variant. Start a fresh session after a
+refusal or policy change.
+
+For a manual choice, use `preagent run --agent opencode --model 'provider/model#variant' "your task"`
+with a verified model reference. This starts a new chat. The `auto` command
+takes its model from the policy. To change automatic routing, update the
+policy and configure a fresh plugin session with the new hash and allowlist.
+
+### Preview the policy
 
 Before starting OpenCode, check the exact configuration in this shell. This
 loads the trusted local adapter and runs only the Preagent dry-run executable.
