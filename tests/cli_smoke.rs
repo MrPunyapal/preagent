@@ -270,6 +270,62 @@ fn prompt_file_preserves_multiline_bytes_and_keeps_stdin_available() {
 }
 
 #[test]
+fn agent_previews_reject_nul_in_prompt_sources_without_affecting_route() {
+    let scratch = Scratch::new();
+    let name = "task with spaces.txt";
+    let prompt = "Fix \"登录\"\0retry";
+    std::fs::write(scratch.0.join(name), prompt).unwrap();
+    std::fs::write(
+        scratch.0.join("routing.policy"),
+        "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n",
+    )
+    .unwrap();
+
+    let invoke = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_preagent"))
+            .args(args)
+            .env("PATH", &scratch.0)
+            .current_dir(&scratch.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if args.contains(&"--stdin") {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(prompt.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    };
+    for args in [
+        vec!["run", "--dry-run", "--no-git", "--prompt-file", name],
+        vec!["run", "--dry-run", "--no-git", "--stdin"],
+        vec![
+            "auto",
+            "--dry-run",
+            "--json",
+            "--no-git",
+            "--policy",
+            "routing.policy",
+            "--stdin",
+        ],
+    ] {
+        let output = invoke(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("NUL"));
+    }
+
+    let route = invoke(&["route", "--no-git", "--prompt-file", name]);
+    assert!(route.status.success());
+    assert!(route.stderr.is_empty());
+}
+
+#[test]
 fn invalid_utf8_prompt_sources_fail_cleanly() {
     let scratch = Scratch::new();
     let invalid = [b'f', 0xff, 0xfe];

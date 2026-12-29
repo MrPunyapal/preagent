@@ -173,14 +173,14 @@ fn main() -> ExitCode {
             options,
             policy,
             session,
-        } => match resolve_prompt(options) {
+        } => match resolve_agent_prompt(options) {
             Ok(options) => run_auto(options, &policy, session.as_deref()),
             Err(error) => {
                 eprintln!("preagent: {error}");
                 ExitCode::from(2)
             }
         },
-        Action::Run(options) => match resolve_prompt(options) {
+        Action::Run(options) => match resolve_agent_prompt(options) {
             Ok(options) => run(options),
             Err(error) => {
                 eprintln!("preagent: {error}");
@@ -288,6 +288,14 @@ fn run_tui(options: Options) -> ExitCode {
 fn run_tui(_: Options) -> ExitCode {
     eprintln!("preagent tui: this build omits the terminal workspace; rebuild without '--no-default-features' to enable it");
     ExitCode::FAILURE
+}
+
+fn resolve_agent_prompt(options: Options) -> Result<Options, String> {
+    let options = resolve_prompt(options)?;
+    if options.prompt.contains('\0') {
+        return Err("agent prompt contains a NUL byte and cannot be passed as an argument".into());
+    }
+    Ok(options)
 }
 
 fn resolve_prompt(mut options: Options) -> Result<Options, String> {
