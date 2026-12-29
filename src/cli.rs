@@ -519,7 +519,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
             }
             "--model" if is_run => {
                 explicit_agent_settings = true;
-                options.model = Some(next_value(&mut args, "--model")?);
+                let model = next_value(&mut args, "--model")?;
+                if model.chars().any(char::is_control) {
+                    return Err("--model must not contain control characters".into());
+                }
+                options.model = Some(model);
             }
             "--effort" if is_run => {
                 explicit_agent_settings = true;

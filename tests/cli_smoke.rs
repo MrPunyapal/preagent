@@ -456,6 +456,35 @@ fn rejects_invalid_flags() {
 }
 
 #[test]
+fn explicit_model_rejects_controls_without_echoing_the_value() {
+    for model in ["small\nlarge", "small\tlarge", "small\u{1b}large"] {
+        let output = preagent(&["run", "--dry-run", "--no-git", "--model", model, "Fix typo"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().replace("\r\n", "\n").trim_end(),
+            "preagent: --model must not contain control characters\nRun 'preagent --help' for usage."
+        );
+    }
+    for model in ["provider/model#variant", "provider/模型"] {
+        let output = preagent(&[
+            "run",
+            "--dry-run",
+            "--no-git",
+            "--agent",
+            "opencode",
+            "--model",
+            model,
+            "Fix typo",
+        ]);
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        let preview = String::from_utf8(output.stdout).unwrap();
+        assert!(preview.contains(&format!("\"--model\" {model:?}")));
+    }
+}
+
+#[test]
 fn codex_none_effort_is_explicit_and_agent_specific() {
     let output = preagent(&[
         "run",
