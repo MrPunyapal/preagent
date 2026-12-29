@@ -191,7 +191,8 @@ export async function setup(host, run = preview) {
       event.model = { ...selected }
       resolving = false
     })))
-    hooks.push(await host.session.hook("context", guard(event => {
+    hooks.push(await host.session.hook("context", guard(async event => {
+      await bound()
       const last = event.messages.at(-1)
       check(pending?.selected && event.agent === agent && isDeepStrictEqual(event.model, pending.selected) &&
         last?.role === "user" && last.id === pending.marker.messageID &&
