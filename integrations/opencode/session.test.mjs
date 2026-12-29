@@ -309,6 +309,42 @@ test("a model change during either context read preserves the user's selection",
   }
 })
 
+test("context refuses a manual selection change after resolution", async () => {
+  for (const duringRead of [false, true]) {
+    const f = await fixture(() => reply())
+    try {
+      const input = admission()
+      await f.deliver(input)
+      const request = event()
+      await f.select(request)
+      request.messages = [{
+        role: "user", id: input.messageID, metadata: input.metadata,
+        content: [{ type: "text", text: input.prompt.text }],
+      }]
+      const manual = { providerID: "dummy", id: "strong", variant: "high" }
+      if (duringRead) {
+        const get = f.host.session.get
+        f.host.session.get = async args => {
+          const session = await get(args)
+          session.model = { ...manual }
+          return session
+        }
+      } else {
+        f.session.model = { ...manual }
+      }
+      const context = f.hooks.get("context")
+      await assert.rejects(context(request), /refused/)
+      assert.deepEqual(f.session.model, manual)
+      assert.equal(request.model.id, "fast")
+      f.session.model = { ...anchor }
+      await assert.rejects(context(request), /refused/)
+      await assert.rejects(f.select(event()), /refused/)
+    } finally {
+      await f.dispose()
+    }
+  }
+})
+
 test("a changed native request is refused before provider dispatch", async () => {
   for (const change of [
     request => { request.model = anchor },
