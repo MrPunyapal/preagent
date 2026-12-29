@@ -16,13 +16,10 @@ no-cost trial.
 
 ## Prerequisites
 
-- OpenCode **2.4.1**, a trusted native Preagent executable built from
-  [the reviewed source](https://github.com/MrPunyapal/preagent/commit/4e3e077a756d5e8f74b44456f5c78e6ad8d8d8a1)
-  or a compatible later build, and a trusted policy file. The v0.3.0 binary
-  predates the required machine preview; v0.4.0 is the first intended release
-  with that preview. When available, use the same reviewed release's source
-  checkout for the plugin; it is not included in CLI binary archives. A local build can use
-  `cargo build --offline --locked --no-default-features`.
+- OpenCode **2.4.1**, a trusted Preagent executable with the machine-readable
+  policy preview (v0.4.0 or later), and a trusted policy file. For a source
+  build, use the plugin from the same revision as the executable. A local
+  build can use `cargo build --offline --locked --no-default-features`.
 - An already configured provider with three verified chat models and variants.
   The anchor and selected model must be enabled and active, support tools and
   text, and have matching capabilities, limits, compatibility and tool selection
@@ -37,12 +34,42 @@ unchanged. A mismatch closes routing for that session. A new prompt after
 idle gets a fresh observation. A stable catalog ID cannot verify the actual
 provider deployment or detect a change after the check.
 
+## Get the plugin for a release
+
+1. From the [same release](https://github.com/MrPunyapal/preagent/releases),
+   get the platform archive, its `.sha256` file and **Source code (zip)**.
+   Check the platform archive against its checksum before extracting the CLI.
+   The checksum covers the binary archive only.
+2. From the ZIP's top-level folder, copy only `integrations/opencode/package.json`
+   and `integrations/opencode/session.mjs` into one private directory outside
+   plugin discovery paths. Keep the names and bytes intact. No Git checkout,
+   Rust build or npm install is needed.
+3. Compare the files with the exact release commit before loading them. For
+   [v0.4.0](https://github.com/MrPunyapal/preagent/releases/tag/v0.4.0), the
+   [tagged source](https://github.com/MrPunyapal/preagent/tree/9bbb6706d91aea9fd1dd4dbeacd197af701a2912/integrations/opencode)
+   has these SHA-256 digests. Use Get-FileHash on Windows, sha256sum on
+   Linux or shasum -a 256 on macOS.
+
+   | File | SHA-256 |
+   | --- | --- |
+   | `package.json` | `93863f5fc0bf2bd8046269157470d07e10846a759646ed6eef47009d892cee69` |
+   | `session.mjs` | `c889e83ef0fa8f3beeaeb0daeeae67a495f8484f1e85491c5238a331326b5ffc` |
+
+   For another release, compare against its own commit. Stop on a mismatch.
+   The v0.4.0 adapter lacks the later alias and context rechecks described
+   here. Follow the [v0.4.0 guide](https://github.com/MrPunyapal/preagent/blob/v0.4.0/integrations/opencode/README.md)
+   for that version.
+
+Set `plugins[0].package` to the absolute path of the directory containing
+both files. Use the native path on your system, with JSON escaping as needed.
+The path setting alone does not enable routing. The example below supplies
+the explicit session options and uses Bash on Linux.
+
 ## Manual opt-in
 
-The example uses Bash on Linux and Node 24 for JSON and hashing. Run from the
-root of this checkout. Replace the example model IDs and variants with your
-own verified references. Use a separate project directory and a policy file
-outside this checkout. For example, the policy file contains:
+Use Node 24 for JSON and hashing. Replace the example model IDs and variants
+with your own verified references. Keep the project and policy separate from
+the plugin directory. For example, the policy file contains:
 
 ```ini
 agent=opencode
@@ -69,7 +96,7 @@ Do not place the directory under a global plugin discovery path.
 
 ```bash
 set -euo pipefail
-plugin="$(pwd -P)/integrations/opencode"
+plugin=/absolute/path/to/plugin-directory
 work=/absolute/path/to/empty-project
 sid="ses_$(node -p 'require("node:crypto").randomUUID()')"
 export OPENCODE_CONFIG_CONTENT="$(node - "$plugin" "$sid" "$preagent" "$policy" <<'JS'
