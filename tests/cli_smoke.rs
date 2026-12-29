@@ -1364,6 +1364,10 @@ fn opencode_auto_selects_native_variants_without_launching() {
         ("Add pagination to users API", "example/middle"),
         ("Fix authentication vulnerability", "example/large#deep"),
         (
+            "Fix a README typo and resolve the worker deadlock",
+            "example/large#deep",
+        ),
+        (
             "Fix a README typo and repair the worker crash",
             "example/middle",
         ),
