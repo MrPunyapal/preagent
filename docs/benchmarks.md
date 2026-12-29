@@ -5,6 +5,9 @@ measure coding-agent task success. Its accuracy score cannot establish that
 a local SLM is better than deterministic rules or that selecting a different
 cloud model reduces costs. Do not use it as a marketing benchmark.
 
+See the [adapter calibration proposal](adapter-calibration.md) for an offline
+comparison of effort names and model-specific catalog entries.
+
 ## Reproducible next experiment
 
 1. Build a held-out task set from real repositories with licenses permitting

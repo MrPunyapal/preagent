@@ -96,6 +96,54 @@ test("two delivered prompts route separately and retain the original session sel
   assert.equal(f.hooks.size, 0)
 })
 
+test("one prompt refuses a remapped catalog model behind either stable reference", async () => {
+  for (const index of [0, 1]) {
+    const f = await fixture(() => reply())
+    try {
+      f.data[0].modelID = "fast-deployment-v1"
+      f.data[1].modelID = "base-deployment-v1"
+      await f.deliver(admission())
+      const first = event()
+      await f.select(first)
+      assert.deepEqual(first.model, { providerID: "dummy", id: "fast", variant: "low" })
+
+      f.data[2].modelID = "unrelated-v2"
+      const repeat = event()
+      await f.select(repeat)
+      assert.deepEqual(repeat.model, first.model)
+
+      // Same id, provider, variant, capabilities, limits and edit-tool family.
+      const previous = f.data[index].modelID
+      f.data[index].modelID = previous.replace("-v1", "-v2")
+      const changed = event()
+      await assert.rejects(f.select(changed), /refused/)
+      assert.deepEqual(changed.model, anchor)
+      assert.deepEqual(f.session.model, anchor)
+      f.data[index].modelID = previous
+      await assert.rejects(f.select(event()), /refused/)
+    } finally {
+      await f.dispose()
+    }
+  }
+})
+
+test("a new admitted prompt after idle gets its own catalog observations", async () => {
+  const f = await fixture(() => reply())
+  try {
+    await f.deliver(admission())
+    await f.select(event())
+    await f.hooks.get("experimental.idle")({ sessionID, background: [] })
+    f.data[0].modelID = "fast-deployment-v2"
+    await f.deliver(admission("Fix a second README typo", "msg_two"))
+    const next = event()
+    await f.select(next)
+    assert.deepEqual(next.model, { providerID: "dummy", id: "fast", variant: "low" })
+    assert.deepEqual(f.session.model, anchor)
+  } finally {
+    await f.dispose()
+  }
+})
+
 test("disabled, other sessions and auxiliary requests never run the selector", async () => {
   const run = () => assert.fail("unexpected selector")
   assert.equal((await fixture(run, { enabled: false })).hooks.size, 0)
@@ -173,6 +221,48 @@ test("invalid output or unsupported native capabilities cannot override the anch
   }
 })
 
+test("repeat primary requests recheck catalog identity and capabilities for the same prompt", async () => {
+  for (const change of [
+    data => data.splice(0, 1),
+    data => data.push(structuredClone(data[0])),
+    data => { data[0].providerID = "replacement" },
+    data => { data[0].variants = data[0].variants.filter(v => v.id !== "low") },
+    data => { data[1].enabled = false },
+    data => { data[1].limit.context /= 2 },
+  ]) {
+    let calls = 0
+    const f = await fixture(() => { calls++; return reply() })
+    try {
+      await f.deliver(admission())
+      const first = event()
+      await f.select(first)
+      assert.deepEqual(first.model, { providerID: "dummy", id: "fast", variant: "low" })
+
+      // Reordering and an unrelated retirement do not change the selected pair.
+      f.data[2].enabled = false
+      f.data.reverse()
+      const reordered = event()
+      await f.select(reordered)
+      assert.deepEqual(reordered.model, first.model)
+      f.data.reverse()
+
+      const before = structuredClone(f.data)
+      change(f.data)
+      const stale = event()
+      await assert.rejects(f.select(stale), /refused/)
+      assert.deepEqual(stale.model, anchor)
+      assert.deepEqual(f.session.model, anchor)
+
+      // Restoring the catalog must not silently reopen a refused request.
+      f.data.splice(0, f.data.length, ...before)
+      await assert.rejects(f.select(event()), /refused/)
+      assert.equal(calls, 3)
+    } finally {
+      await f.dispose()
+    }
+  }
+})
+
 test("a racing admission or changed delivery cannot apply a stale result", async () => {
   for (const change of [
     f => { f.messages[0].text = "changed" },
@@ -184,6 +274,38 @@ test("a racing admission or changed delivery cannot apply a stale result", async
     const request = event()
     await assert.rejects(f.select(request), /refused/)
     assert.deepEqual(request.model, anchor)
+  }
+})
+
+test("a model change during either context read preserves the user's selection", async () => {
+  for (const changeAt of [1, 2]) {
+    let calls = 0
+    const f = await fixture(() => { calls++; return reply() })
+    try {
+      await f.deliver(admission())
+      const manual = { providerID: "dummy", id: "strong", variant: "high" }
+      const read = f.host.session.context
+      let reads = 0
+      f.host.session.context = async input => {
+        const messages = await read(input)
+        if (++reads === changeAt) f.session.model = { ...manual }
+        return messages
+      }
+
+      const request = event()
+      await assert.rejects(f.select(request), /refused/)
+      assert.equal(reads, changeAt)
+      assert.equal(calls, changeAt - 1)
+      assert.deepEqual(request.model, anchor)
+      assert.deepEqual(f.session.model, manual)
+
+      // Returning to the anchor must not revive the refused prompt.
+      f.session.model = { ...anchor }
+      await assert.rejects(f.select(event()), /refused/)
+      assert.equal(calls, changeAt - 1)
+    } finally {
+      await f.dispose()
+    }
   }
 })
 
