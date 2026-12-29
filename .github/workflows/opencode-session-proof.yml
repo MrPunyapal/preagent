@@ -1,0 +1,78 @@
+name: Isolated OpenCode session proof
+
+on:
+  push:
+    branches: [proof/opencode-2-4-1-3a40714]
+    paths:
+      - '.github/workflows/opencode-session-proof.yml'
+      - 'proof/opencode-session/**'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  isolated-loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Verify exact reviewed parent and harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3a40714f0cf3a43e0aea9bccce40fe43fdba57c8
+          test "$(git rev-parse 'HEAD^^{tree}')" = 4b4dfa11be83dd8b02bab63b0473520968ee9a99
+          test "$(git rev-parse HEAD:integrations/opencode/session.mjs)" = a74791ccd8c08c076f9896b7152f0e1bec8109ad
+          printf '%s\n' \
+            '9b56284cc6febd5a20762adc9ef75a6badbacd26b26d358799c34f5f134299c2  integrations/opencode/session.mjs' \
+            '8105d790df3b445cc29b06b61427d5ee5e6662c44a50a8fb2262ad2fcae0b3b5  integrations/opencode/session.test.mjs' \
+            '93863f5fc0bf2bd8046269157470d07e10846a759646ed6eef47009d892cee69  integrations/opencode/package.json' | sha256sum -c -
+          node --test integrations/opencode/session.test.mjs
+          cd proof/opencode-session
+          printf '%s\n' \
+            '4c3a6fd3a40c544fd7f8b41a92ae73b323855e295b27c322fc56fb39f8facaae  trial.mjs' \
+            '8ec4da1ed1f91254bdc6c744c106f9bb5c35853e65cd41df6b2c5a89d91ddb84  trial.test.mjs' \
+            '9b56284cc6febd5a20762adc9ef75a6badbacd26b26d358799c34f5f134299c2  ../../integrations/opencode/session.mjs' \
+            'a9de3409c945f18f636ee14db2890c5594b5903f968c14e788e6f5df3ca257b3  run.sh' | sha256sum -c -
+          node --test trial.test.mjs
+      - name: Stage exact reviewed Preagent Linux artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          zip="$RUNNER_TEMP/preagent.zip"
+          gh api repos/MrPunyapal/preagent/actions/artifacts/18141781783/zip > "$zip"
+          printf '%s\n' "d71aa03f7b23ab6a124358a7501f8a01751e49bc20473a1c07de42a29dedeaec  $zip" | sha256sum -c -
+      - name: Stage verified inputs outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          lab="$RUNNER_TEMP/isolated-opencode-session"
+          mkdir "$lab" "$lab/bin"
+          cp proof/opencode-session/trial.mjs proof/opencode-session/run.sh "$lab/"
+          cp integrations/opencode/session.mjs "$lab/bin/"
+          unzip -p "$RUNNER_TEMP/preagent.zip" target/release/preagent > "$lab/bin/preagent"
+          chmod 700 "$lab/bin/preagent"
+          printf '%s\n' "0db9fab9ebb4ee0828e3c433b222b9357e5b73a15534d921f300178988fcc364  $lab/bin/preagent" | sha256sum -c -
+          curl --fail --silent --show-error --location --max-time 180 \
+            -o "$lab/bin/opencode-linux-x64.tar.gz" \
+            https://github.com/anomalyco/opencode/releases/download/v2.4.1/opencode-linux-x64.tar.gz
+          printf '%s\n' "9ddd18e3faf64eaeccf6a0fcbc96a5c7a14520ae5fd5b61e5be51d894f478b47  $lab/bin/opencode-linux-x64.tar.gz" | sha256sum -c -
+          test "$(tar -tzf "$lab/bin/opencode-linux-x64.tar.gz")" = opencode
+      - name: Run once with network and PID namespaces, no credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab="$RUNNER_TEMP/isolated-opencode-session"
+          test -z "$(git config --local --get-regexp 'http\..*\.extraheader' || true)"
+          cd "$lab"
+          PREAGENT_PROOF_APPROVED=offline-netns \
+          PREAGENT_PROOF_SHA256=0db9fab9ebb4ee0828e3c433b222b9357e5b73a15534d921f300178988fcc364 \
+            timeout --kill-after=10s 180s bash run.sh
