@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {packageVersion, lockVersion, checkTag, checkAssets} = require('./release-check.cjs');
+const {packageVersion, lockVersion, checkTag, checkAssets, pluginNotes} = require('./release-check.cjs');
 
 const cargo = '[package]\nname = "preagent"\nversion = "0.1.0"\n\n[dependencies]\n';
 const locked = 'version = 3\n\n[[package]]\nname = "preagent"\nversion = "0.1.0"\n';
@@ -61,4 +61,106 @@ test('publish gate rejects extra assets and empty archives', t => {
   fs.unlinkSync(path.join(directory, 'unexpected.txt'));
   fs.writeFileSync(path.join(directory, 'preagent-v0.1.0-macOS-ARM64.tar.gz'), '');
   assert.throws(() => checkAssets(directory, 'v0.1.0'), /empty/);
+});
+
+const commit = 'a'.repeat(40);
+const other = 'b'.repeat(40);
+const pluginFiles = ['integrations/opencode/package.json', 'integrations/opencode/session.mjs'];
+
+function pluginFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preagent-plugin-notes-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  fs.writeFileSync(path.join(root, 'Cargo.toml'), cargo);
+  fs.writeFileSync(path.join(root, 'Cargo.lock'), locked);
+  fs.mkdirSync(path.join(root, 'integrations/opencode'), {recursive: true});
+  const blobs = new Map([[pluginFiles[0], Buffer.from('abc')], [pluginFiles[1], Buffer.from('xyz')]]);
+  for (const [file, bytes] of blobs) fs.writeFileSync(path.join(root, file), bytes);
+  const state = {head: commit, remote: commit + '\trefs/tags/v0.1.0\n', mode: '100644'};
+  const git = args => {
+    if (args[0] === 'rev-parse') return Buffer.from(state.head + '\n');
+    if (args[0] === 'ls-remote') {
+      assert.deepEqual(args, ['ls-remote', '--exit-code', 'origin', 'refs/tags/v0.1.0', 'refs/tags/v0.1.0^{}']);
+      return Buffer.from(state.remote);
+    }
+    if (args[0] === 'ls-tree') {
+      assert.equal(args[1], commit);
+      return Buffer.from(state.mode + ' blob ' + other + '\t' + args[3] + '\n');
+    }
+    assert.deepEqual(args.slice(0, 2), ['cat-file', 'blob']);
+    assert.ok(args[2].startsWith(commit + ':'));
+    return blobs.get(args[2].slice(commit.length + 1));
+  };
+  return {root, state, notes: (tag = 'v0.1.0', sha = commit) => pluginNotes(root, tag, sha, git)};
+}
+
+test('plugin notes pin both raw files and the full commit for lightweight and annotated tags', t => {
+  const {state, notes} = pluginFixture(t);
+  const expected = [
+    '### Optional OpenCode plugin', '', 'Source: `v0.1.0` at `' + commit + '`.',
+    'SHA-256 of the extracted files:', '',
+    '- `integrations/opencode/package.json` — `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`',
+    '- `integrations/opencode/session.mjs` — `3608bca1e44ea6c4d268eb6db02260269892c0b42b86bbf1e77a6fa16c3c9282`',
+    '',
+  ].join('\n');
+  assert.equal(notes(), expected);
+  state.remote = other + '\trefs/tags/v0.1.0\n' + commit + '\trefs/tags/v0.1.0^{}\n';
+  assert.equal(notes(), expected);
+});
+
+test('plugin notes reject the wrong checkout, tag, version or remote identity', t => {
+  const {state, notes} = pluginFixture(t);
+  assert.throws(() => notes('v0.1.1'), /does not match Cargo.toml/);
+  assert.throws(() => notes('v0.1.0', other), /HEAD/);
+  assert.throws(() => notes('v0.1.0', commit.slice(0, 7)), /HEAD/);
+  state.head = other;
+  assert.throws(() => notes(), /HEAD/);
+  state.head = commit;
+  for (const remote of [
+    other + '\trefs/tags/v0.1.0\n',
+    commit + '\trefs/tags/v0.1.0\n' + other + '\trefs/tags/v0.1.0^{}\n',
+    commit + '\trefs/tags/v0.1.0^{}\n',
+    commit + '\trefs/tags/v0.1.0\n' + commit + '\trefs/tags/v0.1.0\n',
+    commit + '\trefs/tags/v0.1.1\n',
+  ]) {
+    state.remote = remote;
+    assert.throws(() => notes(), /remote release tag/);
+  }
+});
+
+test('plugin notes reject missing, altered, swapped and symlinked files', t => {
+  const {root, state, notes} = pluginFixture(t);
+  const [manifest, adapter] = pluginFiles.map(file => path.join(root, file));
+  for (const file of [manifest, adapter]) {
+    const original = fs.readFileSync(file);
+    fs.unlinkSync(file);
+    assert.throws(() => notes(), /ENOENT/);
+    fs.writeFileSync(file, Buffer.concat([original, Buffer.from('\n')]));
+    assert.throws(() => notes(), /differs from release commit/);
+    fs.writeFileSync(file, original);
+  }
+  fs.writeFileSync(manifest, 'xyz');
+  fs.writeFileSync(adapter, 'abc');
+  assert.throws(() => notes(), /differs from release commit/);
+  fs.writeFileSync(manifest, 'abc');
+  fs.writeFileSync(adapter, 'xyz');
+  state.mode = '120000';
+  assert.throws(() => notes(), /regular file/);
+  state.mode = '100644';
+  if (process.platform === 'win32') {
+    // File symlinks require an optional Windows privilege.
+    const lstat = fs.lstatSync;
+    t.mock.method(fs, 'lstatSync', file => file === adapter ? {isFile: () => false} : lstat(file));
+  } else {
+    fs.renameSync(adapter, adapter + '.real');
+    fs.symlinkSync(adapter + '.real', adapter);
+  }
+  assert.throws(() => notes(), /regular file/);
+});
+
+test('plugin notes reject a linked parent even when the file bytes match', t => {
+  const {root, notes} = pluginFixture(t);
+  const directory = path.join(root, 'integrations/opencode');
+  fs.renameSync(directory, directory + '.real');
+  fs.symlinkSync(directory + '.real', directory, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => notes(), /real directory/);
 });

@@ -81,7 +81,26 @@ jobs:
           merge-multiple: true
       - name: Verify complete Linux, Windows and macOS artifacts
         run: node scripts/release-check.cjs assets dist "$GITHUB_REF_NAME"
+      - name: Verify plugin notes against the tagged Git blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/plugin-notes.md"
+          node scripts/release-check.cjs plugin-notes "$GITHUB_REF_NAME" "$GITHUB_SHA" > "$notes"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          {
+            printf '### Optional OpenCode plugin\n\nSource: `%s` at `%s`.\n' "$GITHUB_REF_NAME" "$GITHUB_SHA"
+            printf 'SHA-256 of the extracted files:\n\n'
+            for file in integrations/opencode/package.json integrations/opencode/session.mjs; do
+              digest=$(git show "$GITHUB_SHA:$file" | sha256sum)
+              printf -- '- `%s` — `%s`\n' "$file" "${digest%% *}"
+            done
+          } > "$RUNNER_TEMP/expected-plugin-notes.md"
+          cmp "$notes" "$RUNNER_TEMP/expected-plugin-notes.md"
       - name: Publish tagged release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        run: |
+          set -euo pipefail
+          notes=$(cat "$RUNNER_TEMP/plugin-notes.md")
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --notes "$notes"
