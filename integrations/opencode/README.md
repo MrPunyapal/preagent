@@ -182,17 +182,29 @@ or automatically retry a rejected turn.
 
 ## What was verified
 
-The [isolated Linux proof](https://github.com/MrPunyapal/preagent/actions/runs/51734333914/job/159930357242)
-at [proof commit b7e60e9](https://github.com/MrPunyapal/preagent/commit/b7e60e973c7cdd898c35ca5d834bc17ab0ca2839)
-used the same adapter bytes with a test-only refusal recorder, a private server
+The [original Linux proof](https://github.com/MrPunyapal/preagent/actions/runs/51734333914/job/159930357242)
+at [b7e60e9](https://github.com/MrPunyapal/preagent/commit/b7e60e973c7cdd898c35ca5d834bc17ab0ca2839)
+tested an earlier adapter. The [repeat proof](https://github.com/MrPunyapal/preagent/actions/runs/52522967445/job/162496791730)
+at [9661b57](https://github.com/MrPunyapal/preagent/commit/9661b577a0a77ac13796197b074c9ccade75a29f)
+used the adapter and Linux CLI built from [3a40714](https://github.com/MrPunyapal/preagent/commit/3a40714f0cf3a43e0aea9bccce40fe43fdba57c8).
+The [v0.4.0 release](https://github.com/MrPunyapal/preagent/releases/tag/v0.4.0)
+predates that revision and has a different adapter. The repeat proof applies
+only to the tested build.
+
+Both trials used a private OpenCode 2.4.1 server, a test-only refusal recorder
 and a dummy loopback provider. Two sequential, single-step requests in one
 session reached the dummy provider as `fast#low` and `strong#high`, including
-the variant headers and reasoning fields. The original text and anchor were
+variant headers and reasoning fields. The original text and anchor were
 preserved. Changed policy, unavailable variant, queued input and stale input
-after reload produced zero provider requests in their respective controls.
+after reload each produced zero provider requests.
 
-The proof covered the server API, not the Bash recipe, the interactive TUI,
-real inference, quality, savings or multi-step tool loops. Only plain text
+The repeat run passed 24 Node tests with one optional CLI test skipped.
+Manual selection changes were tested only in mocks. Neither trial used a
+real provider or model inference. These results establish no quality or
+savings claims and do not cover the Bash recipe, interactive TUI or
+multi-step tool loops.
+
+Only plain text
 with one pending message is supported. The plugin checks the delivered message
 ID and instance marker again before dispatch. It refuses missing or changed
 context, concurrent admission, attachments, child or forked sessions, and
