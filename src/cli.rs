@@ -274,9 +274,7 @@ pub fn help(topic: Option<&str>) -> &'static str {
         Some("delegates") => "USAGE\n    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nPreview or export three Codex or Claude subagent definitions. Never changes an installed agent configuration or overwrites an existing directory.",
         Some("auto") => "USAGE\n    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]\n\nOpt into automatic model/effort selection from all three explicitly configured risk tiers. OpenCode accepts explicit same-provider model IDs with optional #variant instead of effort keys, only for a new native chat. Use --session for an existing idle native Codex or Claude chat; no transcripts read. Dry-run previews the native command; add --json for a selection-only JSON report without prompt or session ID (requires --dry-run).",
         Some("mcp") => "USAGE\n    preagent mcp\n\nRead-only stdio MCP server for use inside existing coding agents. No agent calls or files are accessed.",
-        Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
-    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--stdin|--prompt-file PATH] [<prompt>]
-    preagent delegates --policy FILE [--output NEW_DIRECTORY]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
+        Some("resume") => "USAGE\n    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]\n\nOpen the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
         _ => HELP,
     }
 }
