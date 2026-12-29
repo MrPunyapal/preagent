@@ -365,6 +365,24 @@ fn first_run_help_is_safe_and_command_specific() {
     assert!(run_help.contains("--prompt-file"));
     assert!(run_help.contains("terminal stdin"));
 
+    let expected_resume = [
+        "USAGE",
+        "    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]",
+        "",
+        "Open the native session picker by default, or select the current project's latest session or a specific session. Preagent never reads transcripts or changes the provider. Native agents may use paid services.",
+    ];
+    for args in [["resume", "--help"], ["help", "resume"]] {
+        let output = preagent(&args);
+        assert!(output.status.success(), "{args:?}");
+        assert!(output.stderr.is_empty());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            expected_resume,
+            "{args:?}"
+        );
+    }
+
     let literal = preagent(&["run", "--dry-run", "--no-git", "--", "--help"]);
     assert!(literal.status.success());
     assert!(String::from_utf8(literal.stdout)
