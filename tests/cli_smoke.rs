@@ -456,6 +456,28 @@ fn rejects_invalid_flags() {
 }
 
 #[test]
+fn explicit_model_rejects_blank_values_without_echoing_them() {
+    for model in ["   ", "\u{00a0}\u{3000}"] {
+        let output = preagent(&[
+            "run",
+            "--no-git",
+            "--dry-run",
+            "--model",
+            model,
+            "Fix README typo",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "preagent: --model must not be blank\nRun 'preagent --help' for usage.\n"
+        );
+    }
+}
+
+#[test]
 fn explicit_model_rejects_controls_without_echoing_the_value() {
     for model in ["small\nlarge", "small\tlarge", "small\u{1b}large"] {
         let output = preagent(&["run", "--dry-run", "--no-git", "--model", model, "Fix typo"]);
