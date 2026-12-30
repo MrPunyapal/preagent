@@ -94,7 +94,7 @@ USAGE
     preagent quickstart
     preagent tui [--no-git] [--preset FILE]
     preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]
-    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--stdin|--prompt-file PATH] [<prompt>]
+    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]
     preagent delegates --policy FILE [--output NEW_DIRECTORY]
     preagent help [command]
     preagent heldout list [--json]
