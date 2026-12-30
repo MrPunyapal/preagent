@@ -421,6 +421,18 @@ fn first_run_help_is_safe_and_command_specific() {
     assert!(run_help.contains("--prompt-file"));
     assert!(run_help.contains("terminal stdin"));
 
+    let expected_auto = "    preagent auto --policy FILE [--session ID] [--dry-run] [--json] [--no-git] [--stdin|--prompt-file PATH] [<prompt>]";
+    for args in [&["--help"][..], &["auto", "--help"][..]] {
+        let output = preagent(args);
+        assert!(output.status.success(), "{args:?}");
+        assert!(output.stderr.is_empty());
+        let text = String::from_utf8(output.stdout).unwrap();
+        let usage = text
+            .lines()
+            .find(|line| line.starts_with("    preagent auto "));
+        assert_eq!(usage, Some(expected_auto), "{args:?}");
+    }
+
     let expected_resume = [
         "USAGE",
         "    preagent resume [--agent codex|claude] [--last|--session ID] [--dry-run]",
