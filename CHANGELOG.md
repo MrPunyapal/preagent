@@ -3,6 +3,32 @@
 Preagent follows semantic versioning for its command-line interface, with
 experimental features explicitly identified.
 
+## 0.4.1
+
+- Keep deadlock and race-condition repairs in the complex tier when the
+  request also includes a small documentation edit.
+- Reject embedded NUL bytes in agent prompts before preview or launch and
+  reject control characters in explicit model names. Text-only routing
+  still accepts NUL. Limit scoped resume help to native session options.
+- Reject unsupported explicit MCP discovery versions and allow a supported
+  retry. Bare discovery still works without initializing a session.
+- The opt-in OpenCode 2.4.1 plugin now refuses catalog model ID changes
+  across repeated resolutions of one prompt. It rechecks the user's session
+  selection after context reads and at the context hook.
+- Document how to verify the two plugin files from the matching source ZIP.
+  Release notes include the full commit and each file's SHA-256 digest.
+  The plugin remains separate from the CLI archives.
+
+The [isolated Linux trial](https://github.com/MrPunyapal/preagent/actions/runs/52522967445/job/162496791730)
+used the same adapter with the CLI built from [3a40714](https://github.com/MrPunyapal/preagent/commit/3a40714f0cf3a43e0aea9bccce40fe43fdba57c8).
+Two turns in one fresh session reached a dummy loopback provider with
+different models and reasoning variants. Changed policy, an unavailable
+variant, queued input and stale input after reload each sent zero requests.
+Manual selection changes were tested in mocks only. The trial establishes
+no production provider compatibility, inference quality or savings.
+Codex and Claude Code retain explicit CLI handoff for new or idle sessions.
+Automatic switching inside their running chats remains unverified.
+
 ## 0.4.0
 
 - Extend opt-in automatic policy selection to new OpenCode sessions using
