@@ -515,6 +515,39 @@ fn rejects_invalid_flags() {
 }
 
 #[test]
+fn blank_session_ids_are_rejected_before_preview() {
+    let scratch = Scratch::new();
+    let policy = scratch.0.join("routing.preagent");
+    std::fs::write(
+        &policy,
+        "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n",
+    )
+    .unwrap();
+    for id in ["   ", "\u{00a0}\u{3000}"] {
+        for output in [
+            preagent(&["resume", "--dry-run", "--session", id]),
+            preagent(&[
+                "auto",
+                "--dry-run",
+                "--no-git",
+                "--json",
+                "--policy",
+                policy.to_str().unwrap(),
+                "--session",
+                id,
+                "Fix README typo",
+            ]),
+        ] {
+            assert_eq!(output.status.code(), Some(2));
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("invalid session identifier"));
+        }
+    }
+}
+
+#[test]
 fn explicit_model_rejects_blank_values_without_echoing_them() {
     for model in ["   ", "\u{00a0}\u{3000}"] {
         let output = preagent(&[
