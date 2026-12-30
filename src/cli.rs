@@ -523,6 +523,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 if model.chars().any(char::is_control) {
                     return Err("--model must not contain control characters".into());
                 }
+                if model.trim().is_empty() {
+                    return Err("--model must not be blank".into());
+                }
                 options.model = Some(model);
             }
             "--effort" if is_run => {
