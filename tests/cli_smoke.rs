@@ -39,6 +39,53 @@ fn preagent(arguments: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn config_files_allow_one_leading_utf8_bom() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("config.preagent");
+    let policy = "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n";
+    for (command, flag, config) in [
+        ("run", "--preset", "agent=codex\nmodel=small\neffort=low\n"),
+        ("auto", "--policy", policy),
+    ] {
+        let preview = |bytes: &[u8]| {
+            std::fs::write(&path, bytes).unwrap();
+            preagent(&[
+                command,
+                flag,
+                path.to_str().unwrap(),
+                "--no-git",
+                "--dry-run",
+                "Fix README typo",
+            ])
+        };
+        let plain = preview(config.as_bytes());
+        assert!(plain.status.success(), "{command}");
+        let marked = format!("\u{feff}{config}");
+        let output = preview(marked.as_bytes());
+        assert!(output.status.success(), "{command}");
+        assert_eq!(output.stdout, plain.stdout);
+        assert_eq!(output.stderr, plain.stderr);
+
+        let duplicate = format!("\u{feff}{marked}");
+        let later_key = config.replacen('\n', "\n\u{feff}", 1);
+        let mut oversized = marked.into_bytes();
+        oversized.resize(8192, b' ');
+        assert!(preview(&oversized).status.success());
+        oversized.push(b' ');
+        for invalid in [
+            duplicate.as_bytes(),
+            later_key.as_bytes(),
+            b"\xef\xbb\xbf\xff",
+            &oversized,
+        ] {
+            let output = preview(invalid);
+            assert!(!output.status.success(), "{command}");
+            assert!(output.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
 fn mixed_documentation_and_debugging_auto_preview_preserves_prompt() {
     let scratch = Scratch::new();
     let policy = scratch.0.join("routing.preagent");

@@ -26,7 +26,7 @@ pub fn apply(options: &mut Options, path: &str) -> Result<(), String> {
 pub(crate) fn parse(text: &str) -> Result<Options, String> {
     let mut args = vec!["run".to_string()];
     let mut seen = BTreeSet::new();
-    for line in text.lines() {
+    for line in text.strip_prefix('\u{feff}').unwrap_or(text).lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;

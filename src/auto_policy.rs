@@ -52,7 +52,7 @@ impl Policy {
     }
     fn parse(text: &str) -> Result<Self, String> {
         let mut fields = BTreeMap::new();
-        for line in text.lines() {
+        for line in text.strip_prefix('\u{feff}').unwrap_or(text).lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
