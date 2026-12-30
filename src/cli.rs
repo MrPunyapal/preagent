@@ -387,10 +387,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                     },
                     "--last" if mode == SessionMode::Picker => mode = SessionMode::Last,
                     "--session" if mode == SessionMode::Picker => {
-                        let id = next_value(&mut args, "--session")?;
-                        if id.len() > 1024 || id.chars().any(char::is_control) {
-                            return Err("invalid session identifier".into());
-                        }
+                        let id = session_id(&mut args)?;
                         mode = SessionMode::Id(id);
                     }
                     "--dry-run" => dry_run = true,
@@ -498,10 +495,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
                 policy = Some(next_value(&mut args, "--policy")?)
             }
             "--session" if is_auto && auto_session.is_none() => {
-                let id = next_value(&mut args, "--session")?;
-                if id.len() > 1024 || id.chars().any(char::is_control) {
-                    return Err("invalid session identifier".into());
-                }
+                let id = session_id(&mut args)?;
                 auto_session = Some(id);
             }
             "--agent" if is_run => {
@@ -618,6 +612,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
         }
         Ok(Action::Route(options))
     }
+}
+
+fn session_id(args: &mut impl Iterator<Item = String>) -> Result<String, String> {
+    let id = next_value(args, "--session")?;
+    if id.trim().is_empty() || id.len() > 1024 || id.chars().any(char::is_control) {
+        return Err("invalid session identifier".into());
+    }
+    Ok(id)
 }
 
 fn next_value(args: &mut impl Iterator<Item = String>, option: &str) -> Result<String, String> {
