@@ -38,6 +38,11 @@ Preagent is a local terminal app, not a hosted service. Start it with
 `preagent` to open the workspace, or use a command such as `preagent route`.
 No model, provider key or network access is needed for deterministic routing.
 
+The examples assume `preagent` is on PATH. If you have just extracted the
+verified release, run them from the extraction directory using `./preagent`
+on Linux/macOS or `.\preagent.exe` in Windows PowerShell instead of
+`preagent`.
+
 ```console
 preagent
 preagent quickstart
@@ -59,7 +64,8 @@ from the [latest release](https://github.com/MrPunyapal/preagent/releases/latest
 Choose Windows x64, Linux x64 or macOS ARM64. The archive name includes the release version.
 
 Verify the checksum before extracting or running the executable. No installer,
-Rust toolchain or global configuration is required. Follow the
+Rust toolchain or global configuration is required. Release archives contain
+only the executable; see the online
 [platform-by-platform getting-started guide](docs/getting-started.md).
 
 ## Build
