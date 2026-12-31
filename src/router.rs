@@ -243,6 +243,7 @@ pub fn classify(prompt: &str, context: &RepoContext) -> Decision {
     };
     let trivial = docs
         && has(&["typo", "spelling", "whitespace", "readme"])
+        && !(tests && has(&["failing"]))
         && !explicit_fault
         && !technical_constraints
         && !security
