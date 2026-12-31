@@ -94,6 +94,41 @@ fn mixed_documentation_and_debugging_auto_preview_preserves_prompt() {
         "agent=codex\nsimple_model=small\nsimple_effort=low\nstandard_model=middle\nstandard_effort=medium\ncomplex_model=large\ncomplex_effort=high\n",
     )
     .unwrap();
+    let standard = [
+        ("tier", "standard"),
+        ("model", "middle"),
+        ("effort", "medium"),
+    ];
+    let simple = [("tier", "simple"), ("model", "small"), ("effort", "low")];
+    for (task, expected) in [
+        ("Fix a README typo and fix the failing login test", standard),
+        ("Fix the failing login test and fix a README typo", standard),
+        ("Fix a README typo and repair failing login tests", standard),
+        ("Repair failing login tests and fix a README typo", standard),
+        ("Fix a README typo", simple),
+        ("Fix a typo in the README test example", simple),
+    ] {
+        let output = preagent(&[
+            "auto",
+            "--dry-run",
+            "--json",
+            "--no-git",
+            "--policy",
+            policy.to_str().unwrap(),
+            task,
+        ]);
+        assert!(output.status.success(), "{task}");
+        assert!(output.stderr.is_empty());
+        let json = String::from_utf8(output.stdout).unwrap();
+        for (key, value) in expected {
+            assert!(
+                json.contains(&format!("\"{key}\":\"{value}\"")),
+                "{task}: {json}"
+            );
+        }
+        assert!(json.contains("\"launched\":false"));
+    }
+
     let prompt = "Fix a README typo and repair the worker crash";
     let output = preagent(&[
         "auto",

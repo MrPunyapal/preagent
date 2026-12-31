@@ -494,6 +494,10 @@ mod tests {
     #[test]
     fn mixed_documentation_and_debugging_keep_the_fault_tier() {
         for prompt in [
+            "Fix a README typo and fix the failing login test",
+            "Fix the failing login test and fix a README typo",
+            "Fix a README typo and repair failing login tests",
+            "Repair failing login tests and fix a README typo",
             "Repair the worker crash",
             "Fix a README typo and repair the worker crash",
             "Repair the worker crash and fix a README typo",
@@ -508,6 +512,10 @@ mod tests {
         assert_eq!(
             route("Fix a README typo and repair authentication").tier,
             Tier::Complex
+        );
+        assert_eq!(
+            route("Fix a typo in the README test example").tier,
+            Tier::Simple
         );
         for prompt in ["Fix a README typo", "Correct spelling in the README"] {
             assert_eq!(route(prompt).tier, Tier::Simple, "{prompt}");
