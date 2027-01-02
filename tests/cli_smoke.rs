@@ -105,6 +105,8 @@ fn mixed_documentation_and_debugging_auto_preview_preserves_prompt() {
         ("Fix the failing login test and fix a README typo", standard),
         ("Fix a README typo and repair failing login tests", standard),
         ("Repair failing login tests and fix a README typo", standard),
+        ("Fix the README typo", simple),
+        ("Fix README typo", standard),
         ("Fix a README typo", simple),
         ("Fix a typo in the README test example", simple),
     ] {
@@ -120,6 +122,11 @@ fn mixed_documentation_and_debugging_auto_preview_preserves_prompt() {
         assert!(output.status.success(), "{task}");
         assert!(output.stderr.is_empty());
         let json = String::from_utf8(output.stdout).unwrap();
+        let uncertain = task == "Fix README typo";
+        assert!(
+            json.contains(&format!("\"uncertain\":{uncertain}")),
+            "{task}: {json}"
+        );
         for (key, value) in expected {
             assert!(
                 json.contains(&format!("\"{key}\":\"{value}\"")),
