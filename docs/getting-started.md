@@ -64,10 +64,20 @@ if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed" }
 .\preagent.exe doctor
 ```
 
-You can use the binary by its relative path without installing anything.
+You can use the binary without installing anything. The remaining examples
+assume `preagent` is on PATH. If you are still in the extraction directory,
+replace the first word of each command with `./preagent` (Linux/macOS) or
+`.\preagent.exe` (Windows PowerShell). From a different directory, use the
+full path to the verified executable instead.
+
 To call `preagent` from any directory, manually put the verified executable
 in a directory on your **user** PATH; no administrator privileges or system
 installer are required.
+
+The archive contains only the executable. The `docs/getting-started.md`
+mentioned in CLI help is in the repository, not in the archive. Open the
+[online guide](https://github.com/MrPunyapal/preagent/blob/main/docs/getting-started.md)
+when needed.
 
 To build from source instead, use Rust 1.74+:
 
