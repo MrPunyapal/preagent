@@ -497,6 +497,9 @@ fn first_run_help_is_safe_and_command_specific() {
     let output = String::from_utf8(quickstart.stdout).unwrap();
     assert!(output.contains("preagent run --dry-run"));
     assert!(output.contains("preagent doctor"));
+    assert!(output.contains("Codex is the default"));
+    assert!(output.contains("preagent run --agent claude "));
+    assert!(output.contains("preagent run --agent opencode "));
     assert!(output.contains("never installs a model"));
 
     let run_help = String::from_utf8(preagent(&["run", "--help"]).stdout).unwrap();
