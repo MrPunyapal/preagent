@@ -331,6 +331,21 @@ candidate unchanged. Verify that the seeded fixture fails and the clean
 upstream baseline passes before attributing a passing result to agent work.
 See the task README for the full procedure.
 
+## Offline CLI compatibility
+
+These commands return one JSON object on success. Read fields by name and
+allow additional fields. The tier names are `simple`, `standard` and `complex`.
+
+| Command | Output contract |
+| --- | --- |
+| `route --json --no-git` | Advisory strings `intent`, `tier`, `recommended_tier`, `suggested_effort`; integers `heuristic_score`, `changed_files`; booleans `is_repo`, `uncertain`; string array `reasons`; nullable string `investigation_hint`. With rules alone, `recommended_tier` equals `tier`, `slm_status` is `not_requested`, and `model_override`, `slm_tier` and `slm_error` are null. |
+| `auto --policy FILE --dry-run --json --no-git` | Integer `schema` (1), strings `tier`, `agent`, `model`, `mode` (`new` or `resume`), string `effort` (null for OpenCode), booleans `uncertain` and `launched` (false). The explicit policy supplies the selection. Uncertain simple tasks use the standard tier. |
+
+Neither command launches an agent or requests inference. The preview omits
+the prompt, session ID and native arguments. Invalid options exit 2 with
+a diagnostic on stderr and no JSON on stdout. Experimental SLM, held-out
+evaluation and in-session integrations are outside this contract.
+
 ## Routing smoke corpus
 
 Run `preagent eval` to classify the checked-in labeled scenarios in

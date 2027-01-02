@@ -175,6 +175,65 @@ fn tui_help_and_noninteractive_errors_are_actionable() {
     assert!(message.contains("rebuild without '--no-default-features'"));
 }
 
+#[cfg(feature = "mcp")]
+#[test]
+fn offline_route_json_contract() {
+    let output = preagent(&["route", "--no-git", "--json", "Fix README typo"]);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["intent"], "documentation");
+    assert_eq!(report["tier"], "simple");
+    assert_eq!(report["recommended_tier"], "simple");
+    assert_eq!(report["suggested_effort"], "low");
+    assert_eq!(report["uncertain"], true);
+    assert_eq!(report["is_repo"], false);
+    assert_eq!(report["changed_files"], 0);
+    assert_eq!(report["heuristic_score"], 0);
+    assert_eq!(report["slm_status"], "not_requested");
+    for key in [
+        "model_override",
+        "slm_tier",
+        "slm_error",
+        "investigation_hint",
+    ] {
+        assert_eq!(report.get(key), Some(&serde_json::Value::Null));
+    }
+    let reasons = report["reasons"].as_array().unwrap();
+    assert!(!reasons.is_empty());
+    assert!(reasons.iter().all(serde_json::Value::is_string));
+
+    let invalid = preagent(&[
+        "route",
+        "--no-git",
+        "--json",
+        "--unknown",
+        "Fix README typo",
+    ]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8(invalid.stderr)
+        .unwrap()
+        .contains("unknown option"));
+}
+
+fn assert_preview_json(actual: &str, expected: &str) {
+    #[cfg(feature = "mcp")]
+    {
+        let report: serde_json::Value = serde_json::from_str(actual).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(expected).unwrap();
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(report.get(key), Some(value), "{key}");
+        }
+        for key in ["prompt", "session", "session_id", "arguments"] {
+            assert!(report.get(key).is_none(), "{key}");
+        }
+    }
+    #[cfg(not(feature = "mcp"))]
+    assert_eq!(actual.trim(), expected);
+    assert!(!actual.contains("SYNTHETIC_PRIVATE"));
+}
+
 #[test]
 fn route_json_is_machine_readable_and_uses_no_model_override() {
     let output = preagent(&["route", "--no-git", "--json", "Fix authentication bug"]);
@@ -1546,11 +1605,10 @@ fn auto_json_is_dry_run_only_and_does_not_echo_prompt_or_session() {
     assert!(out.status.success());
     assert!(out.stderr.is_empty());
     let text = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(
-        text.trim(),
-        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"codex","model":"large","effort":"high","mode":"resume","launched":false}"#
+    assert_preview_json(
+        &text,
+        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"codex","model":"large","effort":"high","mode":"resume","launched":false}"#,
     );
-    assert!(!text.contains("SYNTHETIC_PRIVATE"));
 
     let uncertain = isolated(&[
         "auto",
@@ -1562,9 +1620,9 @@ fn auto_json_is_dry_run_only_and_does_not_echo_prompt_or_session() {
         "fix",
     ]);
     assert!(uncertain.status.success());
-    assert_eq!(
-        String::from_utf8(uncertain.stdout).unwrap().trim(),
-        r#"{"schema":1,"tier":"standard","uncertain":true,"agent":"codex","model":"middle","effort":"medium","mode":"new","launched":false}"#
+    assert_preview_json(
+        &String::from_utf8(uncertain.stdout).unwrap(),
+        r#"{"schema":1,"tier":"standard","uncertain":true,"agent":"codex","model":"middle","effort":"medium","mode":"new","launched":false}"#,
     );
 
     let rejected = isolated(&["auto", "--json", "--policy", path, task]);
@@ -1603,9 +1661,9 @@ fn auto_json_is_dry_run_only_and_does_not_echo_prompt_or_session() {
     assert!(out.status.success());
     assert!(out.stderr.is_empty());
     let text = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(
-        text.trim(),
-        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"opencode","model":"example/large#deep","effort":null,"mode":"new","launched":false}"#
+    assert_preview_json(
+        &text,
+        r#"{"schema":1,"tier":"complex","uncertain":false,"agent":"opencode","model":"example/large#deep","effort":null,"mode":"new","launched":false}"#,
     );
 
     std::fs::write(&policy, "agent=opencode\nsimple_model=bad\n").unwrap();
