@@ -39,4 +39,30 @@ if [[ "$entry" != "$exe" && "$entry" != "./$exe" ]]; then
   exit 1
 fi
 
+# Test the actual, extracted package without adding it to PATH.
+scratch="$(mktemp -d)"
+trap 'rm -f -- "$scratch/$exe"; rmdir -- "$scratch"' EXIT
+tar -xzf "dist/$archive" -C "$scratch"
+(
+  cd "$scratch"
+  actual=$(PATH= "./$exe" --version)
+  if [[ "$actual" != "preagent ${tag#v}" ]]; then
+    echo "wrong extracted binary version: $actual" >&2
+    exit 1
+  fi
+  PATH= "./$exe" --help >/dev/null
+  PATH= "./$exe" quickstart >/dev/null
+  PATH= "./$exe" help run >/dev/null
+  prompt='Fix the failing login test'
+  PATH= "./$exe" route --no-git "$prompt" >/dev/null
+  for agent in codex claude opencode; do
+    output=$(PATH= "./$exe" run --agent "$agent" --no-git --dry-run "$prompt")
+    if [[ "$output" != *"Agent arguments: $agent "* || "$output" != *"\"$prompt\""* ||
+          "$output" != *"No agent was started. Original prompt is unchanged."* ]]; then
+      echo "unexpected extracted binary dry-run output for $agent" >&2
+      exit 1
+    fi
+  done
+)
+
 echo "Verified dist/$archive"

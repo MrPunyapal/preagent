@@ -158,8 +158,11 @@ pub const QUICKSTART: &str = r#"PREAGENT QUICKSTART
 3. Preview the exact agent arguments without launching an agent:
        preagent run --dry-run "Fix the failing login test"
 
-4. Start a coding agent you have installed:
+4. Run one installed, configured agent. Codex is the default.
+   Choose the matching command below. Your agent may use paid services.
        preagent run "Fix the failing login test"
+       preagent run --agent claude "Fix the failing login test"
+       preagent run --agent opencode "Fix the failing login test"
 
 For a multiline prompt AND an interactive agent terminal:
        preagent run --prompt-file task.txt
