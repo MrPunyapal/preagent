@@ -98,10 +98,15 @@ not an empirical model-capability or cost estimate. Do not route a risk tier
 to a model you have not verified for that kind of task.
 
 ```sh
+preagent auto --policy routing.preagent --dry-run "Fix the README typo"
 preagent auto --policy routing.preagent --dry-run "Fix README typo"
 preagent auto --policy routing.preagent --session SESSION_ID --dry-run "Fix authentication"
 preagent auto --policy routing.preagent --session SESSION_ID "Fix authentication"
 ```
+
+The first preview selects the simple tier. The shorter prompt has fewer
+than four words, so Preagent flags it as uncertain and selects the standard
+tier instead.
 
 The last command resumes the specified **idle** native session with the selected
 model and effort, and passes the original prompt as one argument. Without
@@ -126,7 +131,7 @@ standard_model=YOUR_PROVIDER/YOUR_EVERYDAY_MODEL
 complex_model=YOUR_PROVIDER/YOUR_STRONG_MODEL#YOUR_VARIANT
 ```
 
-Run `preagent auto --policy routing.preagent --dry-run "Fix README typo"`
+Run `preagent auto --policy routing.preagent --dry-run "Fix the README typo"`
 to preview a new OpenCode mini session. No separate effort keys are accepted.
 Preagent passes one exact model reference to `opencode mini --model`; the
 native agent resolves the model/variant and controls availability and charges.

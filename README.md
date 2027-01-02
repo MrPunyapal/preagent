@@ -117,9 +117,14 @@ complex_effort=high
 
 ```sh
 preagent auto --policy routing.preagent --dry-run "Fix the README typo"
+preagent auto --policy routing.preagent --dry-run "Fix README typo"
 preagent auto --policy routing.preagent --session SESSION_ID --dry-run "Fix authentication"
 preagent delegates --policy routing.preagent --output preagent-agents
 ```
+
+The four-word prompt selects the simple tier. The three-word version is
+flagged as uncertain because it has fewer than four words. For this simple
+task, `auto` deliberately selects the standard model and effort instead.
 
 Remove `--dry-run` to launch the native agent with the chosen model and effort. A session ID resumes that existing idle Codex or Claude chat with the original prompt. It does not intercept future prompts typed directly into the native UI. The user controls the provider, available models and billing. Uncertain low-tier tasks use the standard tier instead. [Read the configuration and in-chat delegation guide](docs/inside-agents.md).
 
